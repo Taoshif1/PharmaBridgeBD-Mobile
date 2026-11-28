@@ -43,8 +43,8 @@ void main() {
     await openSignIn(tester);
     await completeDemoOtp(tester);
 
-    expect(find.text('Demo Shapla Pharmacy'), findsOneWidget);
     expect(find.text('Active order'), findsOneWidget);
+    expect(find.text('Browse categories'), findsOneWidget);
   });
 
   testWidgets('Delivery agent can open assigned jobs', (WidgetTester tester) async {
