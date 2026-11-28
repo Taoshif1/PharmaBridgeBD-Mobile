@@ -299,7 +299,13 @@ class _DeliveryJobDetailScreenState extends State<DeliveryJobDetailScreen> {
     final isComplete = _job.status == 'Handed over';
 
     return Scaffold(
-      appBar: AppBar(title: Text('Job ${_job.id}')),
+      appBar: AppBar(
+        title: Text('Job ${_job.id}'),
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          onPressed: () => Navigator.of(context).pop(_job),
+        ),
+      ),
       body: SafeArea(
         child: ListView(
           padding: const EdgeInsets.all(16),
@@ -374,7 +380,6 @@ class _DeliveryJobDetailScreenState extends State<DeliveryJobDetailScreen> {
                     _ProgressRow(
                       label: deliveryStatuses[i],
                       complete: i <= currentIndex,
-                      last: i == deliveryStatuses.length - 1,
                     ),
                 ],
               ),
@@ -838,12 +843,10 @@ class _ProgressRow extends StatelessWidget {
   const _ProgressRow({
     required this.label,
     required this.complete,
-    required this.last,
   });
 
   final String label;
   final bool complete;
-  final bool last;
 
   @override
   Widget build(BuildContext context) {
