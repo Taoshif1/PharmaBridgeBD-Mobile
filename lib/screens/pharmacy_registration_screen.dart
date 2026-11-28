@@ -418,6 +418,16 @@ class _PharmacyRegistrationScreenState
     return Scaffold(
       appBar: AppBar(
         title: Text(_submitted ? 'Application status' : 'Register pharmacy'),
+        leading: IconButton(
+          icon: const Icon(Icons.arrow_back),
+          onPressed: () {
+            if (!_submitted && _step > 0) {
+              setState(() => _step -= 1);
+            } else {
+              Navigator.of(context).pop();
+            }
+          },
+        ),
       ),
       body: SafeArea(
         child: _submitted
