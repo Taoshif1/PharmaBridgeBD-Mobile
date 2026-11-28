@@ -2,6 +2,8 @@ import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
 import 'buyer_home_screen.dart';
+import 'delivery_screens.dart';
+import 'pharmacy_registration_screen.dart';
 
 class SignInScreen extends StatefulWidget {
   const SignInScreen({super.key});
@@ -11,7 +13,8 @@ class SignInScreen extends StatefulWidget {
 }
 
 class _SignInScreenState extends State<SignInScreen> {
-  final _phoneController = TextEditingController();
+  final _phoneController = TextEditingController(text: '01700000000');
+  bool _isDelivery = false;
 
   @override
   void dispose() {
@@ -20,15 +23,29 @@ class _SignInScreenState extends State<SignInScreen> {
   }
 
   void _continue() {
-    if (_phoneController.text.trim().length < 11) {
+    if (_phoneController.text.trim().length != 11) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Enter a valid demo mobile number.')),
+        const SnackBar(
+          content: Text('Enter an 11-digit demo mobile number.'),
+        ),
       );
       return;
     }
+
     Navigator.push(
       context,
-      MaterialPageRoute(builder: (context) => const OtpScreen()),
+      MaterialPageRoute(
+        builder: (context) => OtpScreen(isDelivery: _isDelivery),
+      ),
+    );
+  }
+
+  void _openRegistration() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(
+        builder: (context) => const PharmacyRegistrationScreen(),
+      ),
     );
   }
 
@@ -36,13 +53,25 @@ class _SignInScreenState extends State<SignInScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       body: SafeArea(
-        child: Padding(
+        child: SingleChildScrollView(
           padding: const EdgeInsets.all(24),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const SizedBox(height: 36),
-              const Icon(Icons.medication_rounded, color: brandTeal, size: 48),
+              const SizedBox(height: 28),
+              Container(
+                height: 56,
+                width: 56,
+                decoration: BoxDecoration(
+                  color: brandMint,
+                  borderRadius: BorderRadius.circular(17),
+                ),
+                child: const Icon(
+                  Icons.medication_rounded,
+                  color: brandTeal,
+                  size: 32,
+                ),
+              ),
               const SizedBox(height: 28),
               const Text(
                 'Sign in',
@@ -54,19 +83,42 @@ class _SignInScreenState extends State<SignInScreen> {
               ),
               const SizedBox(height: 8),
               const Text(
-                'Use your registered pharmacy mobile number.',
-                style: TextStyle(color: mutedText),
+                'Access your PharmaBridge demo workspace.',
+                style: TextStyle(color: mutedText, fontSize: 13),
               ),
-              const SizedBox(height: 30),
+              const SizedBox(height: 28),
               const Text(
-                'PHARMACY BUYER',
+                'ACCOUNT TYPE',
                 style: TextStyle(
-                  color: brandTeal,
+                  color: mutedText,
+                  fontSize: 10,
                   fontWeight: FontWeight.bold,
                   letterSpacing: 1,
                 ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: _RoleChoice(
+                      title: 'Pharmacy buyer',
+                      icon: Icons.storefront_outlined,
+                      selected: !_isDelivery,
+                      onTap: () => setState(() => _isDelivery = false),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: _RoleChoice(
+                      title: 'Delivery agent',
+                      icon: Icons.local_shipping_outlined,
+                      selected: _isDelivery,
+                      onTap: () => setState(() => _isDelivery = true),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 24),
               TextField(
                 controller: _phoneController,
                 keyboardType: TextInputType.phone,
@@ -77,7 +129,7 @@ class _SignInScreenState extends State<SignInScreen> {
                   counterText: '',
                 ),
               ),
-              const SizedBox(height: 20),
+              const SizedBox(height: 18),
               SizedBox(
                 width: double.infinity,
                 height: 52,
@@ -90,10 +142,71 @@ class _SignInScreenState extends State<SignInScreen> {
                   child: const Text('Continue'),
                 ),
               ),
-              const SizedBox(height: 22),
-              const Text(
-                'Demo prototype only. No SMS is sent. Test code: 1234.',
-                style: TextStyle(color: mutedText, fontSize: 12),
+              if (!_isDelivery) ...[
+                const SizedBox(height: 20),
+                Center(
+                  child: Wrap(
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      const Text(
+                        'New pharmacy? ',
+                        style: TextStyle(color: mutedText, fontSize: 12),
+                      ),
+                      TextButton(
+                        onPressed: _openRegistration,
+                        child: const Text('Register here'),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+              const SizedBox(height: 18),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(15),
+                decoration: BoxDecoration(
+                  color: brandMint,
+                  borderRadius: BorderRadius.circular(15),
+                ),
+                child: const Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(
+                          Icons.info_outline,
+                          color: brandTeal,
+                          size: 19,
+                        ),
+                        SizedBox(width: 8),
+                        Text(
+                          'Demo access',
+                          style: TextStyle(
+                            color: brandNavy,
+                            fontWeight: FontWeight.bold,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ),
+                    SizedBox(height: 7),
+                    Text(
+                      'No SMS is sent. Use test OTP 1234 on the next screen. No real account is created.',
+                      style: TextStyle(
+                        color: mutedText,
+                        fontSize: 11,
+                        height: 1.4,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 26),
+              const Center(
+                child: Text(
+                  'PharmaBridge BD · Academic Prototype',
+                  style: TextStyle(color: mutedText, fontSize: 10),
+                ),
               ),
             ],
           ),
@@ -104,7 +217,9 @@ class _SignInScreenState extends State<SignInScreen> {
 }
 
 class OtpScreen extends StatefulWidget {
-  const OtpScreen({super.key});
+  const OtpScreen({super.key, this.isDelivery = false});
+
+  final bool isDelivery;
 
   @override
   State<OtpScreen> createState() => _OtpScreenState();
@@ -126,9 +241,14 @@ class _OtpScreenState extends State<OtpScreen> {
       );
       return;
     }
+
+    final Widget destination = widget.isDelivery
+        ? const DeliveryJobsScreen()
+        : const BuyerHomeScreen();
+
     Navigator.pushAndRemoveUntil(
       context,
-      MaterialPageRoute(builder: (context) => const BuyerHomeScreen()),
+      MaterialPageRoute(builder: (context) => destination),
       (route) => false,
     );
   }
@@ -137,43 +257,99 @@ class _OtpScreenState extends State<OtpScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text('Verify number')),
-      body: Padding(
-        padding: const EdgeInsets.all(24),
+      body: SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const SizedBox(height: 24),
+              Text(
+                widget.isDelivery
+                    ? 'Delivery agent verification'
+                    : 'Enter verification code',
+                style: const TextStyle(
+                  color: brandNavy,
+                  fontSize: 23,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+              const SizedBox(height: 10),
+              const Text(
+                'Enter the 4-digit demo code. No SMS is sent.',
+                style: TextStyle(color: mutedText, fontSize: 13),
+              ),
+              const SizedBox(height: 24),
+              TextField(
+                controller: _codeController,
+                keyboardType: TextInputType.number,
+                maxLength: 4,
+                textAlign: TextAlign.center,
+                decoration: const InputDecoration(
+                  hintText: '1234',
+                  counterText: '',
+                ),
+              ),
+              const SizedBox(height: 20),
+              SizedBox(
+                width: double.infinity,
+                height: 52,
+                child: FilledButton(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: brandTeal,
+                    foregroundColor: Colors.white,
+                  ),
+                  onPressed: _verify,
+                  child: const Text('Verify & continue'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _RoleChoice extends StatelessWidget {
+  const _RoleChoice({
+    required this.title,
+    required this.icon,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String title;
+  final IconData icon;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(14),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 13),
+        decoration: BoxDecoration(
+          color: selected ? brandMint : Colors.white,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: selected ? brandTeal : appBorder,
+            width: selected ? 1.4 : 1,
+          ),
+        ),
         child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const SizedBox(height: 24),
-            const Text(
-              'Enter verification code',
-              style: TextStyle(
-                color: brandNavy,
-                fontSize: 24,
-                fontWeight: FontWeight.bold,
-              ),
-            ),
-            const SizedBox(height: 10),
-            const Text(
-              'Enter the 4-digit demo code. No SMS is sent.',
-              style: TextStyle(color: mutedText),
-            ),
-            const SizedBox(height: 24),
-            TextField(
-              controller: _codeController,
-              keyboardType: TextInputType.number,
-              maxLength: 4,
+            Icon(icon, color: selected ? brandTeal : mutedText, size: 22),
+            const SizedBox(height: 6),
+            Text(
+              title,
               textAlign: TextAlign.center,
-              decoration: const InputDecoration(
-                hintText: '1234',
-                counterText: '',
-              ),
-            ),
-            const SizedBox(height: 20),
-            SizedBox(
-              width: double.infinity,
-              height: 52,
-              child: FilledButton(
-                onPressed: _verify,
-                child: const Text('Verify & continue'),
+              style: TextStyle(
+                color: selected ? brandNavy : mutedText,
+                fontSize: 10,
+                fontWeight: FontWeight.w600,
               ),
             ),
           ],
