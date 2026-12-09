@@ -28,6 +28,16 @@ void main() {
     expect(find.text('Delivery agent'), findsOneWidget);
   });
 
+  testWidgets('Distributor Admin login option opens', (WidgetTester tester) async {
+    await openSignIn(tester);
+
+    await tester.tap(find.text('Distributor Admin Login'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Admin sign in'), findsOneWidget);
+    expect(find.text('Admin email'), findsOneWidget);
+  });
+
   testWidgets('Pharmacy registration opens', (WidgetTester tester) async {
     await openSignIn(tester);
 

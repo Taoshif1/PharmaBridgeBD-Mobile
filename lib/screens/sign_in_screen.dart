@@ -1,10 +1,12 @@
 import 'package:flutter/material.dart';
 
+import '../services/firestore_service.dart';
 import '../theme/app_theme.dart';
 import 'admin_login_screen.dart';
 import 'buyer_home_screen.dart';
 import 'delivery_screens.dart';
 import 'pharmacy_registration_screen.dart';
+import 'pharmacy_application_status_screen.dart';
 
 class SignInScreen extends StatefulWidget {
   const SignInScreen({super.key});
@@ -36,7 +38,10 @@ class _SignInScreenState extends State<SignInScreen> {
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (context) => OtpScreen(isDelivery: _isDelivery),
+        builder: (context) => OtpScreen(
+          isDelivery: _isDelivery,
+          phoneNumber: _phoneController.text.trim(),
+        ),
       ),
     );
   }
@@ -234,9 +239,14 @@ class _SignInScreenState extends State<SignInScreen> {
 }
 
 class OtpScreen extends StatefulWidget {
-  const OtpScreen({super.key, this.isDelivery = false});
+  const OtpScreen({
+    super.key,
+    this.isDelivery = false,
+    this.phoneNumber = '',
+  });
 
   final bool isDelivery;
+  final String phoneNumber;
 
   @override
   State<OtpScreen> createState() => _OtpScreenState();
@@ -244,6 +254,7 @@ class OtpScreen extends StatefulWidget {
 
 class _OtpScreenState extends State<OtpScreen> {
   final _codeController = TextEditingController();
+  bool _isVerifying = false;
 
   @override
   void dispose() {
@@ -251,23 +262,74 @@ class _OtpScreenState extends State<OtpScreen> {
     super.dispose();
   }
 
-  void _verify() {
+  Future<void> _verify() async {
     if (_codeController.text.trim() != '1234') {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Use the demo code 1234.')),
       );
       return;
     }
+    if (_isVerifying) return;
 
-    final Widget destination = widget.isDelivery
-        ? const DeliveryJobsScreen()
-        : const BuyerHomeScreen();
+    setState(() => _isVerifying = true);
+    try {
+      if (widget.isDelivery) {
+        Navigator.pushAndRemoveUntil(
+          context,
+          MaterialPageRoute(
+            builder: (context) => const DeliveryJobsScreen(),
+          ),
+          (route) => false,
+        );
+        return;
+      }
 
-    Navigator.pushAndRemoveUntil(
-      context,
-      MaterialPageRoute(builder: (context) => destination),
-      (route) => false,
-    );
+      // The preset sample number is reserved for the local demo buyer.
+      // Registered owners use the Firebase anonymous session created at signup.
+      if (widget.phoneNumber == '01700000000') {
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(
+            builder: (context) => const BuyerHomeScreen(),
+          ),
+        );
+        return;
+      }
+
+      final service = FirestoreService();
+      await service.ensureOwnerSession();
+      final application = await service.getMyApplication();
+
+      if (application == null) {
+        throw StateError(
+          'No pharmacy registration was found for this device. Please register your pharmacy first.',
+        );
+      }
+
+      if (application.phone != widget.phoneNumber) {
+        throw StateError(
+          'This device session is linked to a different registered mobile number.',
+        );
+      }
+
+      if (!mounted) return;
+      Navigator.pushReplacement(
+        context,
+        MaterialPageRoute(
+          builder: (context) =>
+              PharmacyApplicationStatusScreen(application: application),
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(error.toString().replaceFirst('Bad state: ', '')),
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _isVerifying = false);
+    }
   }
 
   @override
@@ -316,8 +378,17 @@ class _OtpScreenState extends State<OtpScreen> {
                     backgroundColor: brandTeal,
                     foregroundColor: Colors.white,
                   ),
-                  onPressed: _verify,
-                  child: const Text('Verify & continue'),
+                  onPressed: _isVerifying ? null : _verify,
+                  child: _isVerifying
+                      ? const SizedBox(
+                          width: 22,
+                          height: 22,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : const Text('Verify & continue'),
                 ),
               ),
             ],

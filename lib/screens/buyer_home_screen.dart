@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../models/pharmacy_application.dart';
 import '../theme/app_theme.dart';
 import 'sign_in_screen.dart';
 
@@ -25,7 +26,9 @@ const demoProducts = [
 ];
 
 class BuyerHomeScreen extends StatefulWidget {
-  const BuyerHomeScreen({super.key});
+  const BuyerHomeScreen({super.key, this.application});
+
+  final PharmacyApplication? application;
 
   @override
   State<BuyerHomeScreen> createState() => _BuyerHomeScreenState();
@@ -135,9 +138,21 @@ class _BuyerHomeScreenState extends State<BuyerHomeScreen> {
             children: [
               const Text('Good evening', style: TextStyle(color: Colors.white70)),
               const SizedBox(height: 6),
-              const Text('Demo Shapla Pharmacy', style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold)),
+              Text(
+                widget.application?.pharmacyName ?? 'Demo Shapla Pharmacy',
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 20,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
               const SizedBox(height: 4),
-              const Text('Retail · Tier B', style: TextStyle(color: Colors.white70, fontSize: 12)),
+              Text(
+                widget.application == null
+                    ? 'Retail · Tier B · Demo account'
+                    : 'Registered pharmacy · Approved',
+                style: const TextStyle(color: Colors.white70, fontSize: 12),
+              ),
               const SizedBox(height: 20),
               InkWell(
                 onTap: () => setState(() => _tab = 1),
@@ -312,13 +327,36 @@ class _BuyerHomeScreenState extends State<BuyerHomeScreen> {
       children: [
         const Text('Account', style: TextStyle(color: brandNavy, fontSize: 24, fontWeight: FontWeight.bold)),
         const SizedBox(height: 18),
-        const ListTile(
+        ListTile(
           tileColor: Colors.white,
-          leading: CircleAvatar(backgroundColor: brandMint, child: Icon(Icons.storefront, color: brandTeal)),
-          title: Text('Demo Shapla Pharmacy'),
-          subtitle: Text('Training User · Approved demo account'),
+          leading: const CircleAvatar(
+            backgroundColor: brandMint,
+            child: Icon(Icons.storefront, color: brandTeal),
+          ),
+          title: Text(
+            widget.application?.pharmacyName ?? 'Demo Shapla Pharmacy',
+          ),
+          subtitle: Text(
+            widget.application == null
+                ? 'Training User · Demo account'
+                : widget.application!.ownerName + ' · Approved pharmacy',
+          ),
         ),
-        const ListTile(leading: Icon(Icons.location_on_outlined), title: Text('Shop address'), subtitle: Text('Mirpur, Dhaka · Demo address')),
+        ListTile(
+          leading: const Icon(Icons.location_on_outlined),
+          title: const Text('Shop address'),
+          subtitle: Text(
+            widget.application == null
+                ? 'Mirpur, Dhaka · Demo address'
+                : widget.application!.area + ' · ' + widget.application!.address,
+          ),
+        ),
+        if (widget.application != null)
+          ListTile(
+            leading: const Icon(Icons.phone_outlined),
+            title: const Text('Registered mobile'),
+            subtitle: Text(widget.application!.phone),
+          ),
         const SizedBox(height: 16),
         OutlinedButton.icon(
           onPressed: () => Navigator.pushAndRemoveUntil(
