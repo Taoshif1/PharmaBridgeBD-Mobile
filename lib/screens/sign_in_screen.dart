@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
+import 'admin_login_screen.dart';
 import 'buyer_home_screen.dart';
 import 'delivery_screens.dart';
 import 'pharmacy_registration_screen.dart';
@@ -37,6 +38,13 @@ class _SignInScreenState extends State<SignInScreen> {
       MaterialPageRoute(
         builder: (context) => OtpScreen(isDelivery: _isDelivery),
       ),
+    );
+  }
+
+  void _openAdminLogin() {
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (context) => const AdminLoginScreen()),
     );
   }
 
@@ -160,7 +168,16 @@ class _SignInScreenState extends State<SignInScreen> {
                   ),
                 ),
               ],
-              const SizedBox(height: 18),
+              const SizedBox(height: 8),
+              Center(
+                child: TextButton.icon(
+                  onPressed: _openAdminLogin,
+                  icon: const Icon(Icons.admin_panel_settings_outlined),
+                  label: const Text('Distributor Admin Login'),
+                  style: TextButton.styleFrom(foregroundColor: brandTeal),
+                ),
+              ),
+              const SizedBox(height: 10),
               Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(15),
