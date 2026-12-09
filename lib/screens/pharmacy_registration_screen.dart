@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
+import '../services/firestore_service.dart';
 import '../theme/app_theme.dart';
 
 class PharmacyRegistrationScreen extends StatefulWidget {
@@ -20,8 +22,59 @@ class _PharmacyRegistrationScreenState
   final _areaController = TextEditingController();
   final _addressController = TextEditingController();
 
-  int _step = 0;
+  bool _isSubmitting = false;
   bool _submitted = false;
+
+  int _step = 0;
+
+  // --------------------------------------------------
+  // FIRESTORE SUBMISSION
+  // --------------------------------------------------
+
+  Future<void> _submitApplication() async {
+    if (_isSubmitting) return;
+
+    setState(() {
+      _isSubmitting = true;
+    });
+
+    try {
+      await FirestoreService().submitApplication(
+        pharmacyName: _pharmacyController.text.trim(),
+        ownerName: _ownerController.text.trim(),
+        phone: _phoneController.text.trim(),
+        drugLicense: _drugLicenseController.text.trim(),
+        tradeLicense: _tradeLicenseController.text.trim(),
+        area: _areaController.text.trim(),
+        address: _addressController.text.trim(),
+      );
+
+      if (!mounted) return;
+
+      setState(() {
+        _submitted = true;
+      });
+    } catch (e) {
+      if (!mounted) return;
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('Application submission failed: $e'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _isSubmitting = false;
+        });
+      }
+    }
+  }
+
+  // --------------------------------------------------
+  // DISPOSE CONTROLLERS
+  // --------------------------------------------------
 
   @override
   void dispose() {
@@ -32,25 +85,34 @@ class _PharmacyRegistrationScreenState
     _tradeLicenseController.dispose();
     _areaController.dispose();
     _addressController.dispose();
+
     super.dispose();
   }
 
+  // --------------------------------------------------
+  // VALIDATION
+  // --------------------------------------------------
+
   void _showMessage(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message)),
-    );
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
   }
 
   bool _validateStep() {
     switch (_step) {
       case 0:
+        final phone = _phoneController.text.trim();
+
         if (_pharmacyController.text.trim().isEmpty ||
             _ownerController.text.trim().isEmpty ||
-            _phoneController.text.trim().length < 11) {
-          _showMessage('Enter pharmacy name, owner and an 11-digit number.');
+            !RegExp(r'^01\d{9}$').hasMatch(phone)) {
+          _showMessage(
+            'Enter pharmacy name, owner name and a valid 11-digit mobile number.',
+          );
           return false;
         }
         break;
+
       case 1:
         if (_drugLicenseController.text.trim().isEmpty ||
             _tradeLicenseController.text.trim().isEmpty) {
@@ -58,6 +120,7 @@ class _PharmacyRegistrationScreenState
           return false;
         }
         break;
+
       case 2:
         if (_areaController.text.trim().isEmpty ||
             _addressController.text.trim().isEmpty) {
@@ -72,8 +135,25 @@ class _PharmacyRegistrationScreenState
 
   void _continue() {
     if (!_validateStep()) return;
-    setState(() => _step += 1);
+
+    setState(() {
+      _step++;
+    });
   }
+
+  void _goBack() {
+    if (_step > 0) {
+      setState(() {
+        _step--;
+      });
+    } else {
+      Navigator.pop(context);
+    }
+  }
+
+  // --------------------------------------------------
+  // REUSABLE INPUT FIELD
+  // --------------------------------------------------
 
   Widget _field({
     required String label,
@@ -81,18 +161,25 @@ class _PharmacyRegistrationScreenState
     TextInputType keyboardType = TextInputType.text,
     String? hint,
     int? maxLength,
+    List<TextInputFormatter>? inputFormatters,
   }) {
     return TextField(
       controller: controller,
       keyboardType: keyboardType,
       maxLength: maxLength,
+      inputFormatters: inputFormatters,
       decoration: InputDecoration(
         labelText: label,
         hintText: hint,
         counterText: '',
+        border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
       ),
     );
   }
+
+  // --------------------------------------------------
+  // REVIEW ROW
+  // --------------------------------------------------
 
   Widget _reviewRow(String label, String value) {
     return Padding(
@@ -123,6 +210,38 @@ class _PharmacyRegistrationScreenState
     );
   }
 
+  Widget _reviewCard(String title, List<Widget> children) {
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 14),
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: brandMint),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            title,
+            style: const TextStyle(
+              color: brandNavy,
+              fontSize: 15,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+          const SizedBox(height: 10),
+          ...children,
+        ],
+      ),
+    );
+  }
+
+  // --------------------------------------------------
+  // STEP CONTENT
+  // --------------------------------------------------
+
   Widget _stepContent() {
     switch (_step) {
       case 0:
@@ -144,10 +263,7 @@ class _PharmacyRegistrationScreenState
               hint: 'e.g. Demo Shapla Pharmacy',
             ),
             const SizedBox(height: 14),
-            _field(
-              label: 'Owner / manager name',
-              controller: _ownerController,
-            ),
+            _field(label: 'Owner / manager name', controller: _ownerController),
             const SizedBox(height: 14),
             _field(
               label: 'Mobile number',
@@ -155,9 +271,11 @@ class _PharmacyRegistrationScreenState
               keyboardType: TextInputType.phone,
               maxLength: 11,
               hint: '01XXXXXXXXX',
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
             ),
           ],
         );
+
       case 1:
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -214,6 +332,7 @@ class _PharmacyRegistrationScreenState
             ),
           ],
         );
+
       case 2:
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -267,6 +386,7 @@ class _PharmacyRegistrationScreenState
             ),
           ],
         );
+
       default:
         return Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -285,125 +405,100 @@ class _PharmacyRegistrationScreenState
               style: TextStyle(color: mutedText, fontSize: 12),
             ),
             const SizedBox(height: 18),
-            _reviewCard('Business', [
+            _reviewCard('Business information', [
               _reviewRow('Pharmacy', _pharmacyController.text),
               _reviewRow('Owner', _ownerController.text),
               _reviewRow('Mobile', _phoneController.text),
             ]),
-            const SizedBox(height: 12),
-            _reviewCard('Licences', [
+            _reviewCard('Licence information', [
               _reviewRow('Drug licence', _drugLicenseController.text),
               _reviewRow('Trade licence', _tradeLicenseController.text),
             ]),
-            const SizedBox(height: 12),
-            _reviewCard('Location', [
+            _reviewCard('Shop location', [
               _reviewRow('Area', _areaController.text),
               _reviewRow('Address', _addressController.text),
             ]),
-            const SizedBox(height: 12),
-            const Text(
-              'A distributor admin would verify this information before ordering is enabled. This prototype does not perform real verification.',
-              style: TextStyle(color: mutedText, fontSize: 11, height: 1.4),
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: brandMint,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: const Row(
+                children: [
+                  Icon(Icons.info_outline, color: brandTeal),
+                  SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      'After submission, your application will remain pending until the Admin reviews it.',
+                      style: TextStyle(color: brandNavy, fontSize: 12),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ],
         );
     }
   }
 
-  Widget _reviewCard(String title, List<Widget> rows) {
-    return Container(
-      width: double.infinity,
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: appBorder),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            title,
-            style: const TextStyle(
-              color: brandNavy,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-          const SizedBox(height: 8),
-          ...rows,
-        ],
-      ),
-    );
-  }
+  // --------------------------------------------------
+  // SUBMISSION SUCCESS SCREEN
+  // --------------------------------------------------
 
-  Widget _timelineRow(String title, bool complete) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 14),
-      child: Row(
-        children: [
-          Icon(
-            complete ? Icons.check_circle : Icons.radio_button_unchecked,
-            color: complete ? brandTeal : mutedText,
-            size: 21,
-          ),
-          const SizedBox(width: 12),
-          Text(
-            title,
-            style: TextStyle(
-              color: complete ? brandNavy : mutedText,
-              fontSize: 13,
-              fontWeight: complete ? FontWeight.w600 : FontWeight.normal,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _pendingView() {
+  Widget _successContent() {
     return Center(
       child: SingleChildScrollView(
         padding: const EdgeInsets.all(24),
         child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
           children: [
             Container(
-              height: 76,
-              width: 76,
-              decoration: const BoxDecoration(
+              height: 90,
+              width: 90,
+              decoration: BoxDecoration(
                 color: brandMint,
-                shape: BoxShape.circle,
+                borderRadius: BorderRadius.circular(50),
               ),
               child: const Icon(
                 Icons.hourglass_top_rounded,
-                size: 36,
                 color: brandTeal,
+                size: 45,
               ),
             ),
-            const SizedBox(height: 20),
+            const SizedBox(height: 24),
             const Text(
-              'Verification pending',
+              'Application submitted!',
+              textAlign: TextAlign.center,
               style: TextStyle(
                 color: brandNavy,
-                fontSize: 21,
+                fontSize: 23,
                 fontWeight: FontWeight.bold,
               ),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 12),
             const Text(
-              'Your demo pharmacy application has been submitted for review. Ordering remains unavailable until an administrator approves the account.',
+              'Your pharmacy registration has been saved successfully. Please wait while the Admin reviews your application.',
               textAlign: TextAlign.center,
-              style: TextStyle(color: mutedText, height: 1.5),
+              style: TextStyle(color: mutedText, fontSize: 14, height: 1.5),
             ),
-            const SizedBox(height: 26),
-            _timelineRow('Application submitted', true),
-            _timelineRow('Licence review', false),
-            _timelineRow('Account activation', false),
-            const SizedBox(height: 26),
+            const SizedBox(height: 24),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 22, vertical: 12),
+              decoration: BoxDecoration(
+                color: brandMint,
+                borderRadius: BorderRadius.circular(30),
+              ),
+              child: const Text(
+                'STATUS: PENDING',
+                style: TextStyle(color: brandTeal, fontWeight: FontWeight.bold),
+              ),
+            ),
+            const SizedBox(height: 30),
             SizedBox(
               width: double.infinity,
-              height: 50,
-              child: OutlinedButton(
-                onPressed: () => Navigator.of(context).pop(),
+              child: ElevatedButton(
+                onPressed: () => Navigator.pop(context),
                 child: const Text('Back to sign in'),
               ),
             ),
@@ -413,62 +508,54 @@ class _PharmacyRegistrationScreenState
     );
   }
 
+  // --------------------------------------------------
+  // MAIN BUILD
+  // --------------------------------------------------
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
+      backgroundColor: Colors.white,
       appBar: AppBar(
-        title: Text(_submitted ? 'Application status' : 'Register pharmacy'),
+        backgroundColor: Colors.white,
+        elevation: 0,
+        foregroundColor: brandNavy,
+        title: Text(
+          _submitted ? 'Registration status' : 'Pharmacy registration',
+          style: const TextStyle(color: brandNavy, fontWeight: FontWeight.bold),
+        ),
         leading: IconButton(
           icon: const Icon(Icons.arrow_back),
-          onPressed: () {
-            if (!_submitted && _step > 0) {
-              setState(() => _step -= 1);
-            } else {
-              Navigator.of(context).pop();
-            }
-          },
+          onPressed: _isSubmitting ? null : _goBack,
         ),
       ),
       body: SafeArea(
         child: _submitted
-            ? _pendingView()
+            ? _successContent()
             : Column(
                 children: [
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 18),
+                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(
-                              'STEP ${_step + 1} OF 4',
-                              style: const TextStyle(
-                                color: mutedText,
-                                fontSize: 11,
-                                fontWeight: FontWeight.bold,
-                                letterSpacing: 1,
-                              ),
-                            ),
-                            const Text(
-                              'DEMO APPLICATION',
-                              style: TextStyle(
-                                color: brandTeal,
-                                fontSize: 10,
-                                fontWeight: FontWeight.bold,
-                              ),
-                            ),
-                          ],
+                        Text(
+                          'Step ${_step + 1} of 4',
+                          style: const TextStyle(
+                            color: brandTeal,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
-                        const SizedBox(height: 9),
+                        const SizedBox(height: 10),
                         ClipRRect(
-                          borderRadius: BorderRadius.circular(20),
+                          borderRadius: BorderRadius.circular(10),
                           child: LinearProgressIndicator(
                             value: (_step + 1) / 4,
-                            minHeight: 5,
-                            color: brandTeal,
+                            minHeight: 7,
                             backgroundColor: brandMint,
+                            valueColor: const AlwaysStoppedAnimation<Color>(
+                              brandTeal,
+                            ),
                           ),
                         ),
                       ],
@@ -476,31 +563,72 @@ class _PharmacyRegistrationScreenState
                   ),
                   Expanded(
                     child: SingleChildScrollView(
-                      padding: const EdgeInsets.fromLTRB(20, 8, 20, 20),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 20,
+                        vertical: 8,
+                      ),
                       child: _stepContent(),
                     ),
                   ),
-                  Padding(
+                  Container(
                     padding: const EdgeInsets.all(20),
-                    child: SizedBox(
-                      width: double.infinity,
-                      height: 50,
-                      child: FilledButton(
-                        style: FilledButton.styleFrom(
-                          backgroundColor: brandTeal,
-                          foregroundColor: Colors.white,
+                    decoration: BoxDecoration(
+                      color: Colors.white,
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.05),
+                          blurRadius: 12,
+                          offset: const Offset(0, -3),
                         ),
-                        onPressed: () {
-                          if (_step < 3) {
-                            _continue();
-                          } else {
-                            setState(() => _submitted = true);
-                          }
-                        },
-                        child: Text(
-                          _step < 3 ? 'Continue' : 'Submit application',
+                      ],
+                    ),
+                    child: Row(
+                      children: [
+                        if (_step > 0)
+                          Expanded(
+                            child: OutlinedButton(
+                              onPressed: _isSubmitting ? null : _goBack,
+                              child: const Text('Back'),
+                            ),
+                          ),
+                        if (_step > 0) const SizedBox(width: 12),
+                        Expanded(
+                          flex: 2,
+                          child: ElevatedButton(
+                            onPressed: _isSubmitting
+                                ? null
+                                : () {
+                                    if (_step < 3) {
+                                      _continue();
+                                    } else {
+                                      _submitApplication();
+                                    }
+                                  },
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: brandTeal,
+                              foregroundColor: Colors.white,
+                              padding: const EdgeInsets.symmetric(vertical: 15),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                            child: _isSubmitting
+                                ? const SizedBox(
+                                    height: 20,
+                                    width: 20,
+                                    child: CircularProgressIndicator(
+                                      color: Colors.white,
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : Text(
+                                    _step < 3
+                                        ? 'Continue'
+                                        : 'Submit application',
+                                  ),
+                          ),
                         ),
-                      ),
+                      ],
                     ),
                   ),
                 ],
