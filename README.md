@@ -40,7 +40,7 @@ Each medicine record contains:
 - Prescription-required flag
 - Active/hidden flag
 
-The catalogue uses the Firestore `medicines` collection. Orders are saved in `orders` and contain a snapshot of medicine names, prices and quantities at the time of checkout.
+The catalogue uses the Firestore `medicines` collection. Buyer carts are stored in `carts/{buyerUid}` and are cleared in the same transaction that creates an order. Orders are saved in `orders` and contain a snapshot of medicine names, prices and quantities at the time of checkout.
 
 ## Firebase setup
 
@@ -64,7 +64,7 @@ The repository includes `firebase.json`, `.firebaserc` and `firestore.rules`. Fr
 firebase deploy --only firestore:rules
 ```
 
-The rules restrict medicine writes and order-status updates to Admin accounts. Buyers can read the catalogue and create/read only their own orders. Legacy pharmacy application documents are denied access by the current rules and are retained only as historical data.
+The rules restrict medicine writes and order-status updates to Admin accounts. Buyers can read the catalogue, read/write only their own cart at `carts/{uid}`, and create/read only their own orders. Legacy pharmacy application documents are denied access by the current rules and are retained only as historical data.
 
 ## Demo limitations and safety
 

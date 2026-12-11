@@ -55,6 +55,19 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    match /carts/{buyerUid} {
+      allow read: if isBuyer() && request.auth.uid == buyerUid;
+      allow create, update: if isBuyer()
+        && request.auth.uid == buyerUid
+        && request.resource.data.keys().hasAll(['buyerUid', 'items', 'updatedAt'])
+        && request.resource.data.keys().hasOnly(['buyerUid', 'items', 'updatedAt'])
+        && request.resource.data.buyerUid == request.auth.uid
+        && request.resource.data.items is map
+        && request.resource.data.items.size() <= 100
+        && request.resource.data.updatedAt is timestamp;
+      allow delete: if false;
+    }
+
     match /orders/{orderId} {
       allow create: if isBuyer()
         && request.resource.data.keys().hasAll([

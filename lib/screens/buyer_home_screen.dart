@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
@@ -17,11 +19,27 @@ class _BuyerHomeScreenState extends State<BuyerHomeScreen> {
   final _service = StoreService();
   final _cart = <String, int>{};
   final _search = TextEditingController();
+  late final StreamSubscription<Map<String, int>> _cartSubscription;
+  Future<void> _cartSaveQueue = Future<void>.value();
   int _tab = 0;
   String _query = '';
 
   @override
+  void initState() {
+    super.initState();
+    _cartSubscription = _service.watchBuyerCart().listen((items) {
+      if (!mounted) return;
+      setState(() {
+        _cart
+          ..clear()
+          ..addAll(items);
+      });
+    });
+  }
+
+  @override
   void dispose() {
+    unawaited(_cartSubscription.cancel());
     _search.dispose();
     super.dispose();
   }
@@ -34,6 +52,16 @@ class _BuyerHomeScreenState extends State<BuyerHomeScreen> {
         _cart.remove(id);
       } else {
         _cart[id] = value;
+      }
+    });
+
+    final contents = Map<String, int>.from(_cart);
+    _cartSaveQueue = _cartSaveQueue.then((_) => _service.saveBuyerCart(contents));
+    _cartSaveQueue = _cartSaveQueue.catchError((Object error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Cart sync failed: $error')),
+        );
       }
     });
   }
@@ -95,6 +123,7 @@ class _BuyerHomeScreenState extends State<BuyerHomeScreen> {
 
     if (confirmed == true) {
       try {
+        await _cartSaveQueue;
         await _service.placeOrder(
           quantities: Map<String, int>.from(_cart),
           catalogue: catalogue,
@@ -106,7 +135,7 @@ class _BuyerHomeScreenState extends State<BuyerHomeScreen> {
         );
         if (!mounted) return;
         setState(_cart.clear);
-        setState(() => _tab = 3);
+        setState(() => _tab = 2);
         ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Order placed successfully.')));
       } catch (error) {
         if (mounted) {

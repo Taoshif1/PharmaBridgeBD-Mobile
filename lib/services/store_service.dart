@@ -15,6 +15,33 @@ class StoreService {
       _db.collection('medicines');
   CollectionReference<Map<String, dynamic>> get _orders =>
       _db.collection('orders');
+  CollectionReference<Map<String, dynamic>> get _carts =>
+      _db.collection('carts');
+
+  Stream<Map<String, int>> watchBuyerCart() {
+    final user = _auth.currentUser;
+    if (user == null || !user.isAnonymous) {
+      return Stream.value(const <String, int>{});
+    }
+
+    return _carts.doc(user.uid).snapshots().map((snapshot) {
+      final rawItems = snapshot.data()?['items'];
+      if (rawItems is! Map) return <String, int>{};
+      return rawItems.map<String, int>(
+        (key, value) => MapEntry(key.toString(), (value as num).toInt()),
+      );
+    });
+  }
+
+  Future<void> saveBuyerCart(Map<String, int> items) async {
+    await ensureBuyerSession();
+    final user = _auth.currentUser!;
+    await _carts.doc(user.uid).set({
+      'buyerUid': user.uid,
+      'items': items,
+      'updatedAt': FieldValue.serverTimestamp(),
+    });
+  }
 
   Future<void> ensureBuyerSession() async {
     final current = _auth.currentUser;
@@ -93,10 +120,13 @@ class StoreService {
     final buyer = _auth.currentUser!;
     final catalogueById = {for (final medicine in catalogue) medicine.id: medicine};
     final order = _orders.doc();
+    final cartRef = _carts.doc(buyer.uid);
 
     // Re-read every selected medicine inside a Firestore transaction so that
     // the order uses the latest published price and stock at submission time.
     await _db.runTransaction((transaction) async {
+      // Read the cart before writes so the order and cart clear are atomic.
+      await transaction.get(cartRef);
       final items = <Map<String, dynamic>>[];
       var total = 0.0;
 
@@ -146,6 +176,11 @@ class StoreService {
         'prescriptionUploaded': prescriptionUploaded,
         'paymentMethod': paymentMethod,
         'createdAt': FieldValue.serverTimestamp(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
+      transaction.set(cartRef, {
+        'buyerUid': buyer.uid,
+        'items': <String, int>{},
         'updatedAt': FieldValue.serverTimestamp(),
       });
     });
