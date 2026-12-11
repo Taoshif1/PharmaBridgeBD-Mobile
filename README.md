@@ -40,7 +40,7 @@ Each medicine record contains:
 - Prescription-required flag
 - Active/hidden flag
 
-The catalogue uses the Firestore `medicines` collection. Buyer carts are stored in `carts/{buyerUid}` and are cleared in the same transaction that creates an order. Orders are saved in `orders` and contain a snapshot of medicine names, prices and quantities at the time of checkout.
+The catalogue uses the Firestore `medicines` collection. Buyer carts are stored in `carts/{buyerUid}` and are cleared in the same transaction that creates an order. Orders are saved in `orders`. Admin confirmation recalculates the final total from current published medicine prices and stores the confirmed medicine names, prices and quantities.
 
 ## Firebase setup
 

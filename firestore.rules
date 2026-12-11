@@ -100,10 +100,30 @@ service cloud.firestore {
       allow read: if isAdmin()
         || (isBuyer() && resource.data.buyerUid == request.auth.uid);
       allow update: if isAdmin()
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
-        && request.resource.data.status in [
-          'confirmed', 'preparing', 'out_for_delivery', 'delivered', 'cancelled'
-        ];
+        && (
+          (
+            resource.data.status == 'placed'
+            && request.resource.data.status == 'confirmed'
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'status', 'updatedAt', 'items', 'total'
+            ])
+            && request.resource.data.items is list
+            && request.resource.data.total is number
+            && request.resource.data.total > 0
+          )
+          ||
+          (
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'status', 'updatedAt'
+            ])
+            && (
+              (resource.data.status == 'placed' && request.resource.data.status == 'cancelled')
+              || (resource.data.status == 'confirmed' && request.resource.data.status in ['preparing', 'cancelled'])
+              || (resource.data.status == 'preparing' && request.resource.data.status in ['out_for_delivery', 'cancelled'])
+              || (resource.data.status == 'out_for_delivery' && request.resource.data.status == 'delivered')
+            )
+          )
+        );
       allow delete: if false;
     }
 

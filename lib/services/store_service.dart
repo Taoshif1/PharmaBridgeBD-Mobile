@@ -249,42 +249,69 @@ class StoreService {
         );
       }
 
-      // Confirming an order reserves its stock. Read every medicine first,
-      // then write all stock changes and the order status in one transaction.
+      final orderUpdate = <String, dynamic>{
+        'status': status,
+        'updatedAt': FieldValue.serverTimestamp(),
+      };
+
+      // Confirming an order validates inventory, recalculates trusted prices,
+      // and deducts stock atomically. Duplicate medicine lines are aggregated.
       if (status == 'confirmed') {
         final items = orderData['items'] as List<dynamic>? ?? [];
         if (items.isEmpty) throw StateError('This order has no items.');
 
-        final refs = <DocumentReference<Map<String, dynamic>>>[];
-        final snapshots = <DocumentSnapshot<Map<String, dynamic>>>[];
-        final quantities = <int>[];
-
+        final quantitiesByMedicine = <String, int>{};
         for (final rawItem in items) {
           final item = Map<String, dynamic>.from(rawItem as Map);
           final medicineId = item['medicineId'] as String?;
           final quantity = (item['quantity'] as num?)?.toInt() ?? 0;
-          if (medicineId == null || quantity < 1) {
+          if (medicineId == null || medicineId.isEmpty || quantity < 1) {
             throw StateError('The order contains an invalid medicine item.');
           }
+          quantitiesByMedicine.update(
+            medicineId,
+            (current) => current + quantity,
+            ifAbsent: () => quantity,
+          );
+        }
 
+        final medicineIds = quantitiesByMedicine.keys.toList();
+        final refs = <DocumentReference<Map<String, dynamic>>>[];
+        final snapshots = <DocumentSnapshot<Map<String, dynamic>>>[];
+
+        for (final medicineId in medicineIds) {
           final medicineRef = _medicines.doc(medicineId);
           refs.add(medicineRef);
-          quantities.add(quantity);
           snapshots.add(await transaction.get(medicineRef));
         }
+
+        final confirmedItems = <Map<String, dynamic>>[];
+        var confirmedTotal = 0.0;
 
         for (var index = 0; index < snapshots.length; index++) {
           final snapshot = snapshots[index];
           if (!snapshot.exists) {
             throw StateError('A medicine in this order no longer exists.');
           }
+
           final medicine = Medicine.fromMap(snapshot.id, snapshot.data()!);
-          final quantity = quantities[index];
+          final quantity = quantitiesByMedicine[medicine.id]!;
           if (!medicine.active || medicine.stock < quantity) {
             throw StateError(
               'Insufficient available stock for ${medicine.name}.',
             );
           }
+
+          final lineTotal = medicine.price * quantity;
+          confirmedTotal += lineTotal;
+          confirmedItems.add({
+            'medicineId': medicine.id,
+            'name': medicine.name,
+            'strength': medicine.strength,
+            'unitPrice': medicine.price,
+            'quantity': quantity,
+            'lineTotal': lineTotal,
+          });
         }
 
         for (var index = 0; index < snapshots.length; index++) {
@@ -292,17 +319,18 @@ class StoreService {
             snapshots[index].id,
             snapshots[index].data()!,
           );
+          final quantity = quantitiesByMedicine[medicine.id]!;
           transaction.update(refs[index], {
-            'stock': medicine.stock - quantities[index],
+            'stock': medicine.stock - quantity,
             'updatedAt': FieldValue.serverTimestamp(),
           });
         }
+
+        orderUpdate['items'] = confirmedItems;
+        orderUpdate['total'] = confirmedTotal;
       }
 
-      transaction.update(orderRef, {
-        'status': status,
-        'updatedAt': FieldValue.serverTimestamp(),
-      });
+      transaction.update(orderRef, orderUpdate);
     });
   }
 }
