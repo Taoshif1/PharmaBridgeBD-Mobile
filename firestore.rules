@@ -8,8 +8,14 @@ service cloud.firestore {
 
     function isAdmin() {
       return signedIn()
+        && request.auth.token.firebase.sign_in_provider != 'anonymous'
         && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
         && get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'admin';
+    }
+
+    function isBuyer() {
+      return signedIn()
+        && request.auth.token.firebase.sign_in_provider == 'anonymous';
     }
 
     match /admins/{adminUid} {
@@ -17,46 +23,37 @@ service cloud.firestore {
       allow list, create, update, delete: if false;
     }
 
-    match /pharmacyApplications/{applicationId} {
-      allow create: if signedIn()
-        && request.auth.token.firebase.sign_in_provider == 'anonymous'
-        && request.resource.data.ownerUid == request.auth.uid
-        && request.resource.data.status == 'pending'
-        && request.resource.data.keys().hasAll([
-          'pharmacyName',
-          'ownerName',
-          'phone',
-          'drugLicense',
-          'tradeLicense',
-          'area',
-          'address',
-          'status',
-          'submittedAt',
-          'ownerUid'
-        ])
+    match /medicines/{medicineId} {
+      allow read: if signedIn();
+      allow create, update, delete: if isAdmin();
+    }
+
+    match /orders/{orderId} {
+      allow create: if isBuyer()
+        && request.resource.data.buyerUid == request.auth.uid
+        && request.resource.data.status == 'placed'
+        && request.resource.data.items is list
+        && request.resource.data.items.size() > 0
+        && request.resource.data.total is number
+        && request.resource.data.total > 0
         && request.resource.data.keys().hasOnly([
-          'pharmacyName',
-          'ownerName',
-          'phone',
-          'drugLicense',
-          'tradeLicense',
-          'area',
-          'address',
-          'status',
-          'submittedAt',
-          'ownerUid'
-        ])
-        && request.resource.data.submittedAt is timestamp;
-
+          'buyerUid', 'buyerName', 'buyerPhone', 'deliveryAddress',
+          'items', 'total', 'status', 'prescriptionUploaded',
+          'createdAt', 'updatedAt'
+        ]);
       allow read: if isAdmin()
-        || (signedIn() && resource.data.ownerUid == request.auth.uid);
-
+        || (isBuyer() && resource.data.buyerUid == request.auth.uid);
       allow update: if isAdmin()
-        && resource.data.status == 'pending'
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
-        && request.resource.data.status in ['approved', 'rejected'];
-
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
+        && request.resource.data.status in [
+          'confirmed', 'preparing', 'out_for_delivery', 'delivered', 'cancelled'
+        ];
       allow delete: if false;
+    }
+
+    // Retained legacy data is no longer accessible through the application.
+    match /pharmacyApplications/{applicationId} {
+      allow read, write: if false;
     }
 
     match /{document=**} {

@@ -1,445 +1,279 @@
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
-import '../models/pharmacy_application.dart';
+import '../models/medicine.dart';
+import '../services/store_service.dart';
 import '../theme/app_theme.dart';
 import 'sign_in_screen.dart';
 
-class DemoProduct {
-  const DemoProduct({
-    required this.name,
-    required this.description,
-    required this.price,
-    required this.mrp,
-  });
-
-  final String name;
-  final String description;
-  final int price;
-  final int mrp;
-}
-
-const demoProducts = [
-  DemoProduct(name: 'Demo Product A', description: 'Sample pack · 10 units', price: 98, mrp: 120),
-  DemoProduct(name: 'Demo Product B', description: 'Sample pack · 20 units', price: 301, mrp: 360),
-  DemoProduct(name: 'Demo Product C', description: 'Sample pack · 10 units', price: 412, mrp: 500),
-  DemoProduct(name: 'Demo Product D', description: 'Sample pack · 15 units', price: 196, mrp: 240),
-];
-
 class BuyerHomeScreen extends StatefulWidget {
-  const BuyerHomeScreen({super.key, this.application});
-
-  final PharmacyApplication? application;
+  const BuyerHomeScreen({super.key});
 
   @override
   State<BuyerHomeScreen> createState() => _BuyerHomeScreenState();
 }
 
 class _BuyerHomeScreenState extends State<BuyerHomeScreen> {
+  final _service = StoreService();
+  final _cart = <String, int>{};
+  final _search = TextEditingController();
   int _tab = 0;
   String _query = '';
-  final Map<String, int> _cart = {};
 
-  int get _cartCount => _cart.values.fold(0, (sum, qty) => sum + qty);
+  @override
+  void dispose() {
+    _search.dispose();
+    super.dispose();
+  }
 
-  int get _cartTotal => demoProducts.fold(
-        0,
-        (sum, product) => sum + product.price * (_cart[product.name] ?? 0),
-      );
+  int get _cartCount => _cart.values.fold(0, (sum, value) => sum + value);
 
-  void _changeQuantity(DemoProduct product, int change) {
+  void _setQuantity(String id, int value) {
     setState(() {
-      final next = (_cart[product.name] ?? 0) + change;
-      if (next <= 0) {
-        _cart.remove(product.name);
+      if (value <= 0) {
+        _cart.remove(id);
       } else {
-        _cart[product.name] = next;
+        _cart[id] = value;
       }
     });
   }
 
-  void _showMessage(String message) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message)),
+  Future<void> _checkout(List<Medicine> catalogue) async {
+    if (_cart.isEmpty) return;
+    final name = TextEditingController();
+    final phone = TextEditingController();
+    final address = TextEditingController();
+    var prescriptionUploaded = false;
+    final formKey = GlobalKey<FormState>();
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, refresh) => AlertDialog(
+          title: const Text('Delivery details'),
+          content: SingleChildScrollView(
+            child: Form(
+              key: formKey,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextFormField(controller: name, decoration: const InputDecoration(labelText: 'Full name'), validator: (v) => (v == null || v.trim().isEmpty) ? 'Enter your name.' : null),
+                  TextFormField(controller: phone, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Mobile number'), validator: (v) => (v == null || v.trim().length != 11) ? 'Enter an 11-digit number.' : null),
+                  TextFormField(controller: address, minLines: 2, maxLines: 3, decoration: const InputDecoration(labelText: 'Delivery address'), validator: (v) => (v == null || v.trim().length < 8) ? 'Enter a complete address.' : null),
+                  const SizedBox(height: 8),
+                  CheckboxListTile(
+                    contentPadding: EdgeInsets.zero,
+                    value: prescriptionUploaded,
+                    onChanged: (value) => refresh(() => prescriptionUploaded = value ?? false),
+                    title: const Text('Prescription attached (demo confirmation)'),
+                    subtitle: const Text('Actual file upload will be added in the next implementation stage.'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
+            FilledButton(
+              onPressed: () {
+                if (formKey.currentState!.validate()) Navigator.pop(dialogContext, true);
+              },
+              child: const Text('Place order'),
+            ),
+          ],
+        ),
+      ),
     );
+
+    if (confirmed == true) {
+      try {
+        await _service.placeOrder(
+          quantities: Map<String, int>.from(_cart),
+          catalogue: catalogue,
+          name: name.text,
+          phone: phone.text,
+          address: address.text,
+          prescriptionUploaded: prescriptionUploaded,
+        );
+        if (!mounted) return;
+        setState(_cart.clear);
+        setState(() => _tab = 3);
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Order placed successfully.')));
+      } catch (error) {
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(error.toString().replaceFirst('Bad state: ', ''))));
+        }
+      }
+    }
+    name.dispose();
+    phone.dispose();
+    address.dispose();
   }
 
-  Widget _productTile(DemoProduct product) {
-    final quantity = _cart[product.name] ?? 0;
-
+  Widget _medicineCard(Medicine medicine) {
+    final quantity = _cart[medicine.id] ?? 0;
     return Card(
       color: Colors.white,
       elevation: 0,
       margin: const EdgeInsets.only(bottom: 10),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: appBorder),
-      ),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15), side: const BorderSide(color: appBorder)),
       child: Padding(
-        padding: const EdgeInsets.all(12),
+        padding: const EdgeInsets.all(13),
         child: Row(
           children: [
             Container(
-              width: 52,
-              height: 56,
-              decoration: BoxDecoration(
-                color: brandMint,
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: const Icon(Icons.inventory_2_outlined, color: brandTeal),
+              width: 54,
+              height: 58,
+              decoration: BoxDecoration(color: brandMint, borderRadius: BorderRadius.circular(12)),
+              child: const Icon(Icons.medication_outlined, color: brandTeal, size: 28),
             ),
             const SizedBox(width: 12),
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(product.name, style: const TextStyle(color: brandNavy, fontWeight: FontWeight.bold, fontSize: 13)),
-                  const SizedBox(height: 3),
-                  Text(product.description, style: const TextStyle(color: mutedText, fontSize: 11)),
-                  const SizedBox(height: 6),
-                  Text('Wholesale ৳${product.price}', style: const TextStyle(color: brandTeal, fontWeight: FontWeight.bold, fontSize: 12)),
-                  Text('MRP ৳${product.mrp}', style: const TextStyle(color: mutedText, fontSize: 10)),
-                ],
-              ),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(medicine.name, style: const TextStyle(color: brandNavy, fontWeight: FontWeight.bold)),
+                if (medicine.strength.isNotEmpty) Text(medicine.strength, style: const TextStyle(color: mutedText, fontSize: 11)),
+                Text(medicine.manufacturer, style: const TextStyle(color: mutedText, fontSize: 11)),
+                const SizedBox(height: 5),
+                Text('৳${medicine.price.toStringAsFixed(2)}', style: const TextStyle(color: brandTeal, fontWeight: FontWeight.bold)),
+                Text('Stock: ${medicine.stock}', style: const TextStyle(color: mutedText, fontSize: 10)),
+                if (medicine.prescriptionRequired) const Text('Prescription required', style: TextStyle(color: Colors.deepOrange, fontSize: 10)),
+              ]),
             ),
-            if (_tab == 2 && quantity > 0)
-              Column(
-                children: [
-                  IconButton(onPressed: () => _changeQuantity(product, 1), icon: const Icon(Icons.add_circle_outline), visualDensity: VisualDensity.compact),
-                  Text('$quantity', style: const TextStyle(fontWeight: FontWeight.bold)),
-                  IconButton(onPressed: () => _changeQuantity(product, -1), icon: const Icon(Icons.remove_circle_outline), visualDensity: VisualDensity.compact),
-                ],
+            if (quantity == 0)
+              IconButton.filledTonal(
+                onPressed: medicine.stock > 0 ? () => _setQuantity(medicine.id, 1) : null,
+                icon: const Icon(Icons.add),
               )
             else
-              IconButton.filledTonal(
-                onPressed: () {
-                  _changeQuantity(product, 1);
-                  _showMessage('Added to demo cart.');
-                },
-                icon: const Icon(Icons.add),
-              ),
+              Row(mainAxisSize: MainAxisSize.min, children: [
+                IconButton(onPressed: () => _setQuantity(medicine.id, quantity - 1), icon: const Icon(Icons.remove_circle_outline)),
+                Text('$quantity', style: const TextStyle(fontWeight: FontWeight.bold)),
+                IconButton(onPressed: quantity < medicine.stock ? () => _setQuantity(medicine.id, quantity + 1) : null, icon: const Icon(Icons.add_circle_outline)),
+              ]),
           ],
         ),
       ),
     );
   }
 
-  Widget _homePage() {
-    return ListView(
-      padding: EdgeInsets.zero,
-      children: [
-        Container(
-          padding: const EdgeInsets.fromLTRB(20, 24, 20, 26),
-          decoration: const BoxDecoration(
-            color: brandNavy,
-            borderRadius: BorderRadius.vertical(bottom: Radius.circular(24)),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('Good evening', style: TextStyle(color: Colors.white70)),
-              const SizedBox(height: 6),
-              Text(
-                widget.application?.pharmacyName ?? 'Demo Shapla Pharmacy',
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 20,
-                  fontWeight: FontWeight.bold,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                widget.application == null
-                    ? 'Retail · Tier B · Demo account'
-                    : 'Registered pharmacy · Approved',
-                style: const TextStyle(color: Colors.white70, fontSize: 12),
-              ),
-              const SizedBox(height: 20),
-              InkWell(
-                onTap: () => setState(() => _tab = 1),
-                child: Container(
-                  padding: const EdgeInsets.all(14),
-                  decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(14)),
-                  child: const Row(
-                    children: [
-                      Icon(Icons.search, color: mutedText),
-                      SizedBox(width: 10),
-                      Text('Search brand or generic', style: TextStyle(color: mutedText)),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Center(child: Chip(label: Text('DEMO DATA'))),
-              Row(
-                children: [
-                  const Expanded(child: _Metric(title: 'Due balance', value: '৳2,150', icon: Icons.account_balance_wallet_outlined)),
-                  const SizedBox(width: 12),
-                  Expanded(child: _Metric(title: 'Cart items', value: '$_cartCount items', icon: Icons.shopping_cart_outlined)),
-                ],
-              ),
-              const SizedBox(height: 22),
-              const Text('Active order', style: TextStyle(color: brandNavy, fontSize: 16, fontWeight: FontWeight.bold)),
-              Card(
-                color: Colors.white,
-                elevation: 0,
-                child: const ListTile(
-                  title: Text('PB-DEMO-1042', style: TextStyle(fontWeight: FontWeight.bold)),
-                  subtitle: Text('Your demo order is out for delivery.'),
-                  trailing: Icon(Icons.local_shipping_outlined, color: brandTeal),
-                ),
-              ),
-              const SizedBox(height: 18),
-              const Text('Browse categories', style: TextStyle(color: brandNavy, fontSize: 16, fontWeight: FontWeight.bold)),
-              const SizedBox(height: 8),
-              const Wrap(
-                spacing: 8,
-                children: [
-                  Chip(label: Text('Analgesics')),
-                  Chip(label: Text('Antibiotics')),
-                  Chip(label: Text('Antacids')),
-                  Chip(label: Text('Vitamins')),
-                ],
-              ),
-              const SizedBox(height: 18),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Text('Popular products', style: TextStyle(color: brandNavy, fontSize: 16, fontWeight: FontWeight.bold)),
-                  TextButton(onPressed: () => setState(() => _tab = 1), child: const Text('See all')),
-                ],
-              ),
-              for (final product in demoProducts.take(2)) _productTile(product),
-            ],
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _cataloguePage() {
-    final products = demoProducts.where((product) {
-      final query = _query.toLowerCase();
-      return product.name.toLowerCase().contains(query) || product.description.toLowerCase().contains(query);
+  Widget _catalogue(List<Medicine> medicines) {
+    final filtered = medicines.where((medicine) {
+      final q = _query.toLowerCase();
+      return medicine.name.toLowerCase().contains(q) ||
+          medicine.genericName.toLowerCase().contains(q) ||
+          medicine.category.toLowerCase().contains(q);
     }).toList();
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Padding(
-          padding: EdgeInsets.fromLTRB(20, 20, 20, 4),
-          child: Text('Catalogue', style: TextStyle(color: brandNavy, fontSize: 24, fontWeight: FontWeight.bold)),
+    return Column(children: [
+      Padding(
+        padding: const EdgeInsets.fromLTRB(18, 20, 18, 8),
+        child: TextField(
+          controller: _search,
+          onChanged: (value) => setState(() => _query = value),
+          decoration: const InputDecoration(prefixIcon: Icon(Icons.search), hintText: 'Search medicine or generic name'),
         ),
-        const Padding(
-          padding: EdgeInsets.symmetric(horizontal: 20),
-          child: Text('Sample wholesale catalogue', style: TextStyle(color: mutedText, fontSize: 12)),
-        ),
-        Padding(
-          padding: const EdgeInsets.all(16),
-          child: TextField(
-            onChanged: (value) => setState(() => _query = value),
-            decoration: const InputDecoration(hintText: 'Search products', prefixIcon: Icon(Icons.search)),
-          ),
-        ),
-        Expanded(
-          child: products.isEmpty
-              ? const Center(child: Text('No matching demo products.'))
-              : ListView(
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                  children: [for (final product in products) _productTile(product)],
-                ),
-        ),
-      ],
-    );
+      ),
+      Expanded(
+        child: filtered.isEmpty
+            ? const Center(child: Text('No medicines available yet.'))
+            : ListView(padding: const EdgeInsets.symmetric(horizontal: 16), children: [for (final medicine in filtered) _medicineCard(medicine)]),
+      ),
+    ]);
   }
 
-  Widget _cartPage() {
-    final products = demoProducts.where((p) => (_cart[p.name] ?? 0) > 0).toList();
+  Widget _cartPage(List<Medicine> medicines) {
+    final selected = medicines.where((medicine) => (_cart[medicine.id] ?? 0) > 0).toList();
+    final total = selected.fold<double>(0, (sum, medicine) => sum + medicine.price * (_cart[medicine.id] ?? 0));
+    if (selected.isEmpty) return const Center(child: Text('Your cart is empty. Browse medicines to add items.'));
 
-    if (products.isEmpty) {
-      return const Center(child: Text('Your cart is empty. Add demo products from Catalogue.'));
-    }
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Padding(
-          padding: EdgeInsets.all(20),
-          child: Text('My cart', style: TextStyle(color: brandNavy, fontSize: 24, fontWeight: FontWeight.bold)),
-        ),
-        Expanded(
-          child: ListView(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            children: [for (final product in products) _productTile(product)],
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.all(16),
-          child: Column(
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Text('Estimated total', style: TextStyle(color: mutedText)),
-                  Text('৳$_cartTotal', style: const TextStyle(color: brandNavy, fontSize: 20, fontWeight: FontWeight.bold)),
-                ],
-              ),
-              const SizedBox(height: 12),
-              SizedBox(
-                width: double.infinity,
-                height: 50,
-                child: FilledButton(
-                  onPressed: () => _showMessage('Demo only. No real order was placed.'),
-                  child: const Text('Continue to checkout'),
-                ),
-              ),
-            ],
-          ),
-        ),
-      ],
-    );
+    return Column(children: [
+      Expanded(child: ListView(padding: const EdgeInsets.all(16), children: [for (final medicine in selected) _medicineCard(medicine)])),
+      Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(children: [
+          Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+            const Text('Cart total', style: TextStyle(color: mutedText)),
+            Text('৳${total.toStringAsFixed(2)}', style: const TextStyle(color: brandNavy, fontSize: 22, fontWeight: FontWeight.bold)),
+          ]),
+          const SizedBox(height: 12),
+          SizedBox(width: double.infinity, height: 50, child: FilledButton(onPressed: () => _checkout(medicines), child: const Text('Proceed to checkout'))),
+        ]),
+      ),
+    ]);
   }
 
   Widget _ordersPage() {
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: const [
-        Text('Orders', style: TextStyle(color: brandNavy, fontSize: 24, fontWeight: FontWeight.bold)),
-        SizedBox(height: 16),
-        _OrderRow('PB-DEMO-1042', '15 Nov 2026', 'Out for delivery', '৳1,216'),
-        _OrderRow('PB-DEMO-1031', '09 Nov 2026', 'Delivered', '৳1,934'),
-        _OrderRow('PB-DEMO-1017', '28 Oct 2026', 'Delivered', '৳804'),
-        SizedBox(height: 8),
-        Text('Synthetic training records only.', style: TextStyle(color: mutedText, fontSize: 11)),
-      ],
+    return StreamBuilder<List<Map<String, dynamic>>>(
+      stream: _service.watchBuyerOrders(),
+      builder: (context, snapshot) {
+        if (snapshot.hasError) return Center(child: Text('Could not load orders: ${snapshot.error}'));
+        if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
+        final orders = snapshot.data!;
+        if (orders.isEmpty) return const Center(child: Text('You have not placed any orders yet.'));
+        return ListView(padding: const EdgeInsets.all(16), children: [
+          const Text('My orders', style: TextStyle(color: brandNavy, fontSize: 23, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 12),
+          for (final order in orders)
+            Card(color: Colors.white, elevation: 0, child: ListTile(
+              title: Text('Order ${order['id'].toString().substring(0, 8)}'),
+              subtitle: Text('${order['status']} · ${(order['items'] as List).length} item(s)'),
+              trailing: Text('৳${(order['total'] as num).toStringAsFixed(0)}', style: const TextStyle(color: brandTeal, fontWeight: FontWeight.bold)),
+            )),
+        ]);
+      },
     );
   }
 
   Widget _accountPage() {
-    return ListView(
-      padding: const EdgeInsets.all(20),
-      children: [
-        const Text('Account', style: TextStyle(color: brandNavy, fontSize: 24, fontWeight: FontWeight.bold)),
-        const SizedBox(height: 18),
-        ListTile(
-          tileColor: Colors.white,
-          leading: const CircleAvatar(
-            backgroundColor: brandMint,
-            child: Icon(Icons.storefront, color: brandTeal),
-          ),
-          title: Text(
-            widget.application?.pharmacyName ?? 'Demo Shapla Pharmacy',
-          ),
-          subtitle: Text(
-            widget.application == null
-                ? 'Training User · Demo account'
-                : widget.application!.ownerName + ' · Approved pharmacy',
-          ),
-        ),
-        ListTile(
-          leading: const Icon(Icons.location_on_outlined),
-          title: const Text('Shop address'),
-          subtitle: Text(
-            widget.application == null
-                ? 'Mirpur, Dhaka · Demo address'
-                : widget.application!.area + ' · ' + widget.application!.address,
-          ),
-        ),
-        if (widget.application != null)
-          ListTile(
-            leading: const Icon(Icons.phone_outlined),
-            title: const Text('Registered mobile'),
-            subtitle: Text(widget.application!.phone),
-          ),
-        const SizedBox(height: 16),
-        OutlinedButton.icon(
-          onPressed: () => Navigator.pushAndRemoveUntil(
-            context,
-            MaterialPageRoute(builder: (context) => const SignInScreen()),
-            (route) => false,
-          ),
-          icon: const Icon(Icons.logout),
-          label: const Text('Sign out'),
-        ),
-        const SizedBox(height: 20),
-        const Center(child: Text('PharmaBridge BD · Academic Prototype', style: TextStyle(color: mutedText, fontSize: 11))),
-      ],
-    );
+    return ListView(padding: const EdgeInsets.all(22), children: [
+      const Text('Buyer account', style: TextStyle(color: brandNavy, fontSize: 24, fontWeight: FontWeight.bold)),
+      const SizedBox(height: 14),
+      const ListTile(leading: CircleAvatar(child: Icon(Icons.person_outline)), title: Text('PharmaBridge Buyer'), subtitle: Text('Buyer account')),
+      OutlinedButton.icon(
+        onPressed: () async {
+          await FirebaseAuth.instance.signOut();
+          if (!mounted) return;
+          Navigator.pushAndRemoveUntil(context, MaterialPageRoute(builder: (_) => const SignInScreen()), (route) => false);
+        },
+        icon: const Icon(Icons.logout),
+        label: const Text('Sign out'),
+      ),
+    ]);
   }
 
   @override
   Widget build(BuildContext context) {
-    final pages = [_homePage(), _cataloguePage(), _cartPage(), _ordersPage(), _accountPage()];
+    return StreamBuilder<List<Medicine>>(
+      stream: _service.watchCatalogue(),
+      builder: (context, snapshot) {
+        if (snapshot.hasError) {
+          return Scaffold(body: Center(child: Padding(padding: const EdgeInsets.all(22), child: Text('Catalogue error: ${snapshot.error}'))));
+        }
+        final medicines = snapshot.data ?? const <Medicine>[];
+        final pages = [
+          _catalogue(medicines),
+          _cartPage(medicines),
+          _ordersPage(),
+          _accountPage(),
+        ];
 
-    return Scaffold(
-      body: SafeArea(child: IndexedStack(index: _tab, children: pages)),
-      bottomNavigationBar: NavigationBar(
-        selectedIndex: _tab,
-        onDestinationSelected: (index) => setState(() => _tab = index),
-        destinations: [
-          const NavigationDestination(icon: Icon(Icons.home_outlined), label: 'Home'),
-          const NavigationDestination(icon: Icon(Icons.grid_view_outlined), label: 'Catalogue'),
-          NavigationDestination(icon: Badge(isLabelVisible: _cartCount > 0, label: Text('$_cartCount'), child: const Icon(Icons.shopping_cart_outlined)), label: 'Cart'),
-          const NavigationDestination(icon: Icon(Icons.receipt_long_outlined), label: 'Orders'),
-          const NavigationDestination(icon: Icon(Icons.person_outline), label: 'Account'),
-        ],
-      ),
-    );
-  }
-}
-
-class _Metric extends StatelessWidget {
-  const _Metric({required this.title, required this.value, required this.icon});
-  final String title;
-  final String value;
-  final IconData icon;
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      color: Colors.white,
-      elevation: 0,
-      child: Padding(
-        padding: const EdgeInsets.all(14),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Icon(icon, color: brandTeal),
-            const SizedBox(height: 10),
-            Text(title, style: const TextStyle(color: mutedText, fontSize: 11)),
-            const SizedBox(height: 4),
-            Text(value, style: const TextStyle(color: brandNavy, fontWeight: FontWeight.bold)),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _OrderRow extends StatelessWidget {
-  const _OrderRow(this.id, this.date, this.status, this.amount);
-  final String id;
-  final String date;
-  final String status;
-  final String amount;
-
-  @override
-  Widget build(BuildContext context) {
-    return Card(
-      color: Colors.white,
-      elevation: 0,
-      margin: const EdgeInsets.only(bottom: 10),
-      child: ListTile(
-        title: Text(id, style: const TextStyle(color: brandNavy, fontWeight: FontWeight.bold)),
-        subtitle: Text('$date · $status', style: const TextStyle(color: mutedText, fontSize: 11)),
-        trailing: Text(amount, style: const TextStyle(color: brandTeal, fontWeight: FontWeight.bold)),
-      ),
+        return Scaffold(
+          appBar: AppBar(title: const Text('PharmaBridge BD'), actions: [
+            IconButton(onPressed: () => setState(() => _tab = 1), icon: Badge(isLabelVisible: _cartCount > 0, label: Text('$_cartCount'), child: const Icon(Icons.shopping_cart_outlined))),
+          ]),
+          body: SafeArea(child: IndexedStack(index: _tab, children: pages)),
+          bottomNavigationBar: NavigationBar(
+            selectedIndex: _tab,
+            onDestinationSelected: (index) => setState(() => _tab = index),
+            destinations: const [
+              NavigationDestination(icon: Icon(Icons.storefront_outlined), label: 'Shop'),
+              NavigationDestination(icon: Icon(Icons.shopping_cart_outlined), label: 'Cart'),
+              NavigationDestination(icon: Icon(Icons.receipt_long_outlined), label: 'Orders'),
+              NavigationDestination(icon: Icon(Icons.person_outline), label: 'Account'),
+            ],
+          ),
+        );
+      },
     );
   }
 }

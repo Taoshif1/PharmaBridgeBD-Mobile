@@ -1,267 +1,217 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
-import '../models/pharmacy_application.dart';
-import '../services/firestore_service.dart';
+
+import '../models/medicine.dart';
+import '../services/store_service.dart';
 import '../theme/app_theme.dart';
+import 'sign_in_screen.dart';
 
 class AdminDashboardScreen extends StatefulWidget {
   const AdminDashboardScreen({super.key});
+
   @override
   State<AdminDashboardScreen> createState() => _AdminDashboardScreenState();
 }
 
 class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
-  final _service = FirestoreService();
-  String _filter = 'all';
-
-  Future<void> _setStatus(PharmacyApplication app, String status) async {
-    try {
-      await _service.updateApplicationStatus(app.id, status);
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Application status changed to ' + status + '.')),
-      );
-    } catch (e) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Update failed: ' + e.toString())),
-      );
-    }
-  }
-
-  Future<void> _confirm(PharmacyApplication app, String status) async {
-    final action = status == 'approved' ? 'Approve' : 'Reject';
-    final yes = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(action + ' application?'),
-        content: Text(action + ' the registration for ' + app.pharmacyName + '?'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancel')),
-          FilledButton(onPressed: () => Navigator.pop(ctx, true),
-              child: Text(action)),
-        ],
-      ),
-    );
-    if (yes == true) await _setStatus(app, status);
-  }
+  final _service = StoreService();
+  int _tab = 0;
 
   Future<void> _logout() async {
     await FirebaseAuth.instance.signOut();
     if (!mounted) return;
-    Navigator.of(context).popUntil((route) => route.isFirst);
+    Navigator.pushAndRemoveUntil(context, MaterialPageRoute(builder: (_) => const SignInScreen()), (route) => false);
   }
 
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Distributor Admin Dashboard'),
-        actions: [
-          IconButton(tooltip: 'Sign out', onPressed: _logout,
-              icon: const Icon(Icons.logout)),
-        ],
-      ),
-      body: StreamBuilder<List<PharmacyApplication>>(
-        stream: _service.getApplications(),
-        builder: (context, snapshot) {
-          if (snapshot.hasError) {
-            return Center(
-              child: Padding(
-                padding: const EdgeInsets.all(24),
-                child: Text(
-                  'Could not load applications. Check Firestore security rules.\n\n' +
-                      snapshot.error.toString(),
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(color: mutedText),
-                ),
-              ),
-            );
-          }
-          if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator());
-          }
-          final apps = snapshot.data ?? <PharmacyApplication>[];
-          final pending = apps.where((a) => a.status == 'pending').length;
-          final approved = apps.where((a) => a.status == 'approved').length;
-          final rejected = apps.where((a) => a.status == 'rejected').length;
-          final visible = _filter == 'all'
-              ? apps
-              : apps.where((a) => a.status == _filter).toList();
+  Future<void> _editMedicine([Medicine? medicine]) async {
+    final name = TextEditingController(text: medicine?.name ?? '');
+    final generic = TextEditingController(text: medicine?.genericName ?? '');
+    final category = TextEditingController(text: medicine?.category ?? '');
+    final manufacturer = TextEditingController(text: medicine?.manufacturer ?? '');
+    final strength = TextEditingController(text: medicine?.strength ?? '');
+    final price = TextEditingController(text: medicine?.price.toString() ?? '');
+    final stock = TextEditingController(text: medicine?.stock.toString() ?? '');
+    final description = TextEditingController(text: medicine?.description ?? '');
+    var prescription = medicine?.prescriptionRequired ?? false;
+    final formKey = GlobalKey<FormState>();
 
-          return ListView(
-            padding: const EdgeInsets.all(18),
-            children: [
-              const Text('Pharmacy applications',
-                  style: TextStyle(color: brandNavy, fontSize: 24,
-                      fontWeight: FontWeight.bold)),
-              const SizedBox(height: 5),
-              const Text('Review pharmacy registration requests.',
-                  style: TextStyle(color: mutedText, fontSize: 13)),
-              const SizedBox(height: 18),
-              Row(children: [
-                _Metric(label: 'Total', count: apps.length),
-                const SizedBox(width: 8),
-                _Metric(label: 'Pending', count: pending),
-              ]),
-              const SizedBox(height: 8),
-              Row(children: [
-                _Metric(label: 'Approved', count: approved),
-                const SizedBox(width: 8),
-                _Metric(label: 'Rejected', count: rejected),
-              ]),
-              const SizedBox(height: 20),
-              Wrap(spacing: 7, children: [
-                _Filter(label: 'All', value: 'all', current: _filter,
-                    onTap: (v) => setState(() => _filter = v)),
-                _Filter(label: 'Pending', value: 'pending', current: _filter,
-                    onTap: (v) => setState(() => _filter = v)),
-                _Filter(label: 'Approved', value: 'approved', current: _filter,
-                    onTap: (v) => setState(() => _filter = v)),
-                _Filter(label: 'Rejected', value: 'rejected', current: _filter,
-                    onTap: (v) => setState(() => _filter = v)),
-              ]),
-              const SizedBox(height: 12),
-              if (visible.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 44),
-                  child: Center(child: Text('No applications found.',
-                      style: TextStyle(color: mutedText))),
-                )
-              else
-                ...visible.map((app) => _ApplicationCard(
-                  app: app,
-                  approve: () => _confirm(app, 'approved'),
-                  reject: () => _confirm(app, 'rejected'),
-                )),
-            ],
-          );
+    final save = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(builder: (context, refresh) => AlertDialog(
+        title: Text(medicine == null ? 'Add medicine' : 'Edit medicine'),
+        content: SizedBox(width: 440, child: SingleChildScrollView(child: Form(key: formKey, child: Column(mainAxisSize: MainAxisSize.min, children: [
+          _field(name, 'Medicine name'),
+          _field(generic, 'Generic name'),
+          _field(category, 'Category'),
+          _field(manufacturer, 'Manufacturer'),
+          _field(strength, 'Strength / form'),
+          _field(price, 'Price (BDT)', number: true),
+          _field(stock, 'Available stock', number: true),
+          _field(description, 'Description', maxLines: 2),
+          CheckboxListTile(contentPadding: EdgeInsets.zero, value: prescription, onChanged: (value) => refresh(() => prescription = value ?? false), title: const Text('Prescription required')),
+        ])))),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
+          FilledButton(onPressed: () { if (formKey.currentState!.validate()) Navigator.pop(dialogContext, true); }, child: const Text('Save')),
+        ],
+      )),
+    );
+
+    if (save == true) {
+      try {
+        await _service.saveMedicine(
+          id: medicine?.id,
+          medicine: Medicine(
+            id: medicine?.id ?? '',
+            name: name.text.trim(),
+            genericName: generic.text.trim(),
+            category: category.text.trim(),
+            manufacturer: manufacturer.text.trim(),
+            strength: strength.text.trim(),
+            price: double.parse(price.text.trim()),
+            stock: int.parse(stock.text.trim()),
+            description: description.text.trim(),
+            prescriptionRequired: prescription,
+            active: true,
+          ),
+        );
+        _notice('Medicine saved.');
+      } catch (error) {
+        _notice('Save failed: $error');
+      }
+    }
+    for (final controller in [name, generic, category, manufacturer, strength, price, stock, description]) {
+      controller.dispose();
+    }
+  }
+
+  Widget _field(TextEditingController controller, String label, {bool number = false, int maxLines = 1}) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: TextFormField(
+        controller: controller,
+        maxLines: maxLines,
+        keyboardType: number ? const TextInputType.numberWithOptions(decimal: true) : TextInputType.text,
+        decoration: InputDecoration(labelText: label),
+        validator: (value) {
+          if (value == null || value.trim().isEmpty) return 'Required';
+          if (number && num.tryParse(value.trim()) == null) return 'Enter a valid number';
+          if (label == 'Available stock' && (int.tryParse(value.trim()) ?? -1) < 0) return 'Stock cannot be negative';
+          if (label == 'Price (BDT)' && (double.tryParse(value.trim()) ?? 0) <= 0) return 'Price must be positive';
+          return null;
         },
       ),
     );
   }
-}
 
-class _Metric extends StatelessWidget {
-  const _Metric({required this.label, required this.count});
-  final String label;
-  final int count;
-  @override
-  Widget build(BuildContext context) => Expanded(
-    child: Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(color: Colors.white,
-        border: Border.all(color: appBorder),
-        borderRadius: BorderRadius.circular(13)),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Text(count.toString(), style: const TextStyle(color: brandNavy,
-            fontSize: 22, fontWeight: FontWeight.bold)),
-        Text(label, style: const TextStyle(color: mutedText, fontSize: 11)),
-      ]),
-    ),
-  );
-}
+  void _notice(String message) {
+    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+  }
 
-class _Filter extends StatelessWidget {
-  const _Filter({required this.label, required this.value,
-      required this.current, required this.onTap});
-  final String label;
-  final String value;
-  final String current;
-  final ValueChanged<String> onTap;
-  @override
-  Widget build(BuildContext context) => ChoiceChip(
-    label: Text(label),
-    selected: current == value,
-    onSelected: (_) => onTap(value),
-    selectedColor: brandMint,
-    side: BorderSide(color: current == value ? brandTeal : appBorder),
-    labelStyle: TextStyle(color: current == value ? brandTeal : mutedText),
-  );
-}
+  Widget _productsPage() {
+    return StreamBuilder<List<Medicine>>(
+      stream: _service.watchAllMedicines(),
+      builder: (context, snapshot) {
+        if (snapshot.hasError) return Center(child: Text('Medicine load failed: ${snapshot.error}'));
+        if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
+        final medicines = snapshot.data!;
+        return ListView(padding: const EdgeInsets.all(16), children: [
+          Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+            const Expanded(child: Text('Medicine catalogue', style: TextStyle(color: brandNavy, fontSize: 23, fontWeight: FontWeight.bold))),
+            FilledButton.icon(onPressed: () => _editMedicine(), icon: const Icon(Icons.add), label: const Text('Add')),
+          ]),
+          const SizedBox(height: 12),
+          if (medicines.isEmpty) const Padding(padding: EdgeInsets.all(30), child: Center(child: Text('No medicines added yet.'))),
+          for (final medicine in medicines)
+            Card(color: Colors.white, elevation: 0, child: ListTile(
+              title: Text(medicine.name, style: const TextStyle(fontWeight: FontWeight.bold)),
+              subtitle: Text('${medicine.genericName} · ${medicine.manufacturer}\n৳${medicine.price} · Stock ${medicine.stock} · ${medicine.active ? "Active" : "Hidden"}'),
+              isThreeLine: true,
+              trailing: PopupMenuButton<String>(
+                onSelected: (value) {
+                  if (value == 'edit') _editMedicine(medicine);
+                  if (value == 'hide') _service.deleteMedicine(medicine.id).then((_) => _notice('Medicine hidden.'));
+                },
+                itemBuilder: (_) => const [PopupMenuItem(value: 'edit', child: Text('Edit')), PopupMenuItem(value: 'hide', child: Text('Hide from shop'))],
+              ),
+            )),
+        ]);
+      },
+    );
+  }
 
-class _ApplicationCard extends StatelessWidget {
-  const _ApplicationCard({required this.app, required this.approve,
-      required this.reject});
-  final PharmacyApplication app;
-  final VoidCallback approve;
-  final VoidCallback reject;
+  Widget _ordersPage() {
+    const statuses = ['confirmed', 'preparing', 'out_for_delivery', 'delivered', 'cancelled'];
+    return StreamBuilder<List<Map<String, dynamic>>>(
+      stream: _service.watchAllOrders(),
+      builder: (context, snapshot) {
+        if (snapshot.hasError) return Center(child: Text('Order load failed: ${snapshot.error}'));
+        if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
+        final orders = snapshot.data!;
+        return ListView(padding: const EdgeInsets.all(16), children: [
+          const Text('Customer orders', style: TextStyle(color: brandNavy, fontSize: 23, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 12),
+          if (orders.isEmpty) const Center(child: Padding(padding: EdgeInsets.all(30), child: Text('No orders yet.'))),
+          for (final order in orders)
+            Card(color: Colors.white, elevation: 0, child: Padding(padding: const EdgeInsets.all(13), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              Text('Order ${order['id'].toString().substring(0, 8)} · ৳${(order['total'] as num).toStringAsFixed(0)}', style: const TextStyle(fontWeight: FontWeight.bold, color: brandNavy)),
+              Text('${order['buyerName']} · ${order['buyerPhone']}'),
+              Text(order['deliveryAddress'] as String? ?? ''),
+              const SizedBox(height: 6),
+              for (final item in (order['items'] as List<dynamic>? ?? []))
+                Text('• ${item['name']} × ${item['quantity']}'),
+              const SizedBox(height: 8),
+              DropdownButtonFormField<String>(
+                value: statuses.contains(order['status']) ? order['status'] as String : 'confirmed',
+                decoration: const InputDecoration(labelText: 'Delivery / order status'),
+                items: statuses.map((status) => DropdownMenuItem(value: status, child: Text(status.replaceAll('_', ' ').toUpperCase()))).toList(),
+                onChanged: (status) {
+                  if (status != null) _service.updateOrderStatus(order['id'] as String, status).then((_) => _notice('Order status updated.')).catchError((error) => _notice('Update failed: $error'));
+                },
+              ),
+            ]))),
+        ]);
+      },
+    );
+  }
+
+  Widget _overviewPage() {
+    return StreamBuilder<List<Map<String, dynamic>>>(
+      stream: _service.watchAllOrders(),
+      builder: (context, snapshot) {
+        final orders = snapshot.data ?? [];
+        final total = orders.fold<double>(0, (sum, order) => sum + ((order['total'] as num?)?.toDouble() ?? 0));
+        return ListView(padding: const EdgeInsets.all(20), children: [
+          const Text('Admin dashboard', style: TextStyle(color: brandNavy, fontSize: 25, fontWeight: FontWeight.bold)),
+          const SizedBox(height: 6),
+          const Text('Manage medicines and customer orders.', style: TextStyle(color: mutedText)),
+          const SizedBox(height: 18),
+          _stat('Orders', orders.length.toString(), Icons.receipt_long_outlined),
+          _stat('Order value', '৳${total.toStringAsFixed(0)}', Icons.payments_outlined),
+          _stat('Product catalogue', 'Open catalogue tab', Icons.medication_outlined),
+        ]);
+      },
+    );
+  }
+
+  Widget _stat(String label, String value, IconData icon) => Card(color: Colors.white, elevation: 0, child: ListTile(leading: Icon(icon, color: brandTeal), title: Text(label), trailing: Text(value, style: const TextStyle(fontWeight: FontWeight.bold))));
+
   @override
   Widget build(BuildContext context) {
-    final color = app.status == 'approved'
-        ? Colors.green.shade700
-        : app.status == 'rejected'
-            ? Colors.red.shade700
-            : Colors.orange.shade800;
-    return Card(
-      color: Colors.white,
-      elevation: 0,
-      margin: const EdgeInsets.only(bottom: 12),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(14),
-        side: const BorderSide(color: appBorder)),
-      child: Padding(
-        padding: const EdgeInsets.all(15),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Row(children: [
-            Expanded(child: Text(app.pharmacyName,
-                style: const TextStyle(color: brandNavy, fontSize: 16,
-                    fontWeight: FontWeight.bold))),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-              decoration: BoxDecoration(
-                color: color.withValues(alpha: 0.10),
-                borderRadius: BorderRadius.circular(20)),
-              child: Text(app.status.toUpperCase(),
-                  style: TextStyle(color: color, fontSize: 9,
-                      fontWeight: FontWeight.bold)),
-            ),
-          ]),
-          const SizedBox(height: 10),
-          _Info(icon: Icons.person_outline, value: app.ownerName),
-          _Info(icon: Icons.phone_outlined, value: app.phone),
-          _Info(icon: Icons.location_on_outlined,
-              value: app.area + ' · ' + app.address),
-          _Info(icon: Icons.badge_outlined,
-              value: 'Drug licence: ' + app.drugLicense),
-          _Info(icon: Icons.description_outlined,
-              value: 'Trade licence: ' + app.tradeLicense),
-          if (app.status == 'pending') ...[
-            const SizedBox(height: 12),
-            Row(children: [
-              Expanded(child: OutlinedButton.icon(
-                onPressed: reject,
-                icon: const Icon(Icons.close, size: 17),
-                label: const Text('Reject'),
-                style: OutlinedButton.styleFrom(
-                    foregroundColor: Colors.red.shade700))),
-              const SizedBox(width: 10),
-              Expanded(child: FilledButton.icon(
-                onPressed: approve,
-                icon: const Icon(Icons.check, size: 17),
-                label: const Text('Approve'),
-                style: FilledButton.styleFrom(backgroundColor: brandTeal))),
-            ]),
-          ],
-        ]),
+    final pages = [_overviewPage(), _productsPage(), _ordersPage()];
+    return Scaffold(
+      appBar: AppBar(title: const Text('PharmaBridge Admin'), actions: [IconButton(onPressed: _logout, icon: const Icon(Icons.logout))]),
+      body: SafeArea(child: IndexedStack(index: _tab, children: pages)),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _tab,
+        onDestinationSelected: (index) => setState(() => _tab = index),
+        destinations: const [
+          NavigationDestination(icon: Icon(Icons.dashboard_outlined), label: 'Overview'),
+          NavigationDestination(icon: Icon(Icons.medication_outlined), label: 'Medicines'),
+          NavigationDestination(icon: Icon(Icons.receipt_long_outlined), label: 'Orders'),
+        ],
       ),
     );
   }
 }
 
-class _Info extends StatelessWidget {
-  const _Info({required this.icon, required this.value});
-  final IconData icon;
-  final String value;
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 6),
-    child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Icon(icon, size: 16, color: mutedText),
-      const SizedBox(width: 8),
-      Expanded(child: Text(value,
-          style: const TextStyle(color: mutedText, fontSize: 12))),
-    ]),
-  );
-}
