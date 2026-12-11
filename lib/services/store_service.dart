@@ -184,18 +184,90 @@ class StoreService {
   }
 
   Future<void> updateOrderStatus(String id, String status) async {
-    const allowed = [
-      'confirmed',
-      'preparing',
-      'out_for_delivery',
-      'delivered',
-      'cancelled',
-    ];
-    if (!allowed.contains(status)) throw ArgumentError('Invalid order status.');
+    const transitions = {
+      'placed': ['confirmed', 'cancelled'],
+      'confirmed': ['preparing', 'cancelled'],
+      'preparing': ['out_for_delivery', 'cancelled'],
+      'out_for_delivery': ['delivered'],
+      'delivered': <String>[],
+      'cancelled': <String>[],
+    };
+
+    if (!transitions.values.any((next) => next.contains(status))) {
+      throw ArgumentError('Invalid order status.');
+    }
     if (!await isAdmin()) throw StateError('Admin access is required.');
-    await _orders.doc(id).update({
-      'status': status,
-      'updatedAt': FieldValue.serverTimestamp(),
+
+    final orderRef = _orders.doc(id);
+    await _db.runTransaction((transaction) async {
+      final orderSnapshot = await transaction.get(orderRef);
+      if (!orderSnapshot.exists) {
+        throw StateError('Order not found.');
+      }
+
+      final orderData = orderSnapshot.data()!;
+      final currentStatus = orderData['status'] as String? ?? 'placed';
+      final allowedNext = transitions[currentStatus] ?? const <String>[];
+      if (!allowedNext.contains(status)) {
+        throw StateError(
+          'Cannot move an order from $currentStatus to $status.',
+        );
+      }
+
+      // Confirming an order reserves its stock. Read every medicine first,
+      // then write all stock changes and the order status in one transaction.
+      if (status == 'confirmed') {
+        final items = orderData['items'] as List<dynamic>? ?? [];
+        if (items.isEmpty) throw StateError('This order has no items.');
+
+        final refs = <DocumentReference<Map<String, dynamic>>>[];
+        final snapshots = <DocumentSnapshot<Map<String, dynamic>>>[];
+        final quantities = <int>[];
+
+        for (final rawItem in items) {
+          final item = Map<String, dynamic>.from(rawItem as Map);
+          final medicineId = item['medicineId'] as String?;
+          final quantity = (item['quantity'] as num?)?.toInt() ?? 0;
+          if (medicineId == null || quantity < 1) {
+            throw StateError('The order contains an invalid medicine item.');
+          }
+
+          final medicineRef = _medicines.doc(medicineId);
+          refs.add(medicineRef);
+          quantities.add(quantity);
+          snapshots.add(await transaction.get(medicineRef));
+        }
+
+        for (var index = 0; index < snapshots.length; index++) {
+          final snapshot = snapshots[index];
+          if (!snapshot.exists) {
+            throw StateError('A medicine in this order no longer exists.');
+          }
+          final medicine = Medicine.fromMap(snapshot.id, snapshot.data()!);
+          final quantity = quantities[index];
+          if (!medicine.active || medicine.stock < quantity) {
+            throw StateError(
+              'Insufficient available stock for ${medicine.name}.',
+            );
+          }
+        }
+
+        for (var index = 0; index < snapshots.length; index++) {
+          final medicine = Medicine.fromMap(
+            snapshots[index].id,
+            snapshots[index].data()!,
+          );
+          transaction.update(refs[index], {
+            'stock': medicine.stock - quantities[index],
+            'updatedAt': FieldValue.serverTimestamp(),
+          });
+        }
+      }
+
+      transaction.update(orderRef, {
+        'status': status,
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
     });
   }
 }

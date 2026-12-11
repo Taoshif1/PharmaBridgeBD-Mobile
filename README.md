@@ -70,7 +70,7 @@ The rules restrict medicine writes and order-status updates to Admin accounts. B
 
 - The OTP `1234` is a local demo check only. No SMS is sent.
 - Prescription handling is currently a demonstration checkbox; actual prescription file upload and pharmacist review are not implemented.
-- Checkout re-reads current medicine records in a Firestore transaction to validate active status, current prices and available stock before creating the order. **Stock is not yet decremented or reserved**, so this is not safe for concurrent real-world sales.
+- Checkout re-reads current medicine records in a Firestore transaction to validate active status, current prices and available stock before creating the order. Stock is deducted only when Admin confirms the order, using a second transaction that rechecks availability and updates all affected medicine records and the order status atomically. If there is insufficient stock, confirmation fails without partially deducting inventory. This is still an academic prototype and has not had a production security review.
 - Only Cash on Delivery is modelled; no online payment gateway or refund flow is implemented. Production identity verification, licensed pharmacy verification, GPS tracking and live delivery-agent accounts are also out of scope.
 - Delivery progress is managed by Admin through the order status field. Existing Delivery Agent source files remain in the repository but are not part of the current two-role navigation.
 - Use fictional training data only. Do not enter real patient information, prescriptions, licence numbers or payment details.
