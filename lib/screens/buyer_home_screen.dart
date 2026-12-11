@@ -44,6 +44,7 @@ class _BuyerHomeScreenState extends State<BuyerHomeScreen> {
     final phone = TextEditingController();
     final address = TextEditingController();
     var prescriptionUploaded = false;
+    const paymentMethod = 'cash_on_delivery';
     final formKey = GlobalKey<FormState>();
 
     final confirmed = await showDialog<bool>(
@@ -61,6 +62,13 @@ class _BuyerHomeScreenState extends State<BuyerHomeScreen> {
                   TextFormField(controller: phone, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Mobile number'), validator: (v) => (v == null || v.trim().length != 11) ? 'Enter an 11-digit number.' : null),
                   TextFormField(controller: address, minLines: 2, maxLines: 3, decoration: const InputDecoration(labelText: 'Delivery address'), validator: (v) => (v == null || v.trim().length < 8) ? 'Enter a complete address.' : null),
                   const SizedBox(height: 8),
+                  const ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    leading: Icon(Icons.payments_outlined),
+                    title: Text('Cash on Delivery'),
+                    subtitle: Text('Pay when your order arrives.'),
+                  ),
+                  const Divider(height: 1),
                   CheckboxListTile(
                     contentPadding: EdgeInsets.zero,
                     value: prescriptionUploaded,
@@ -94,6 +102,7 @@ class _BuyerHomeScreenState extends State<BuyerHomeScreen> {
           phone: phone.text,
           address: address.text,
           prescriptionUploaded: prescriptionUploaded,
+          paymentMethod: paymentMethod,
         );
         if (!mounted) return;
         setState(_cart.clear);
@@ -131,8 +140,11 @@ class _BuyerHomeScreenState extends State<BuyerHomeScreen> {
             Expanded(
               child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(medicine.name, style: const TextStyle(color: brandNavy, fontWeight: FontWeight.bold)),
-                if (medicine.strength.isNotEmpty) Text(medicine.strength, style: const TextStyle(color: mutedText, fontSize: 11)),
-                Text(medicine.manufacturer, style: const TextStyle(color: mutedText, fontSize: 11)),
+                if (medicine.genericName.isNotEmpty)
+                  Text('Generic: ${medicine.genericName}', style: const TextStyle(color: mutedText, fontSize: 11)),
+                if (medicine.strength.isNotEmpty)
+                  Text(medicine.strength, style: const TextStyle(color: mutedText, fontSize: 11)),
+                Text('${medicine.category} · ${medicine.manufacturer}', style: const TextStyle(color: mutedText, fontSize: 11)),
                 const SizedBox(height: 5),
                 Text('৳${medicine.price.toStringAsFixed(2)}', style: const TextStyle(color: brandTeal, fontWeight: FontWeight.bold)),
                 Text('Stock: ${medicine.stock}', style: const TextStyle(color: mutedText, fontSize: 10)),
@@ -216,7 +228,7 @@ class _BuyerHomeScreenState extends State<BuyerHomeScreen> {
           for (final order in orders)
             Card(color: Colors.white, elevation: 0, child: ListTile(
               title: Text('Order ${order['id'].toString().substring(0, 8)}'),
-              subtitle: Text('${order['status']} · ${(order['items'] as List).length} item(s)'),
+              subtitle: Text('${(order['status'] as String).replaceAll('_', ' ').toUpperCase()} · ${(order['items'] as List).length} item(s)'),
               trailing: Text('৳${(order['total'] as num).toStringAsFixed(0)}', style: const TextStyle(color: brandTeal, fontWeight: FontWeight.bold)),
             )),
         ]);

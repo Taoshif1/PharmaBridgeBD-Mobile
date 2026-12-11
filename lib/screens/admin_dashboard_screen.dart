@@ -308,6 +308,8 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                       ),
                       Text('${order['buyerName']} · ${order['buyerPhone']}'),
                       Text(order['deliveryAddress'] as String? ?? ''),
+                      const SizedBox(height: 3),
+                      const Text('Payment: Cash on Delivery', style: TextStyle(color: mutedText, fontSize: 11)),
                       const SizedBox(height: 6),
                       for (final item in (order['items'] as List<dynamic>? ?? []))
                         Text('• ${item['name']} × ${item['quantity']}'),

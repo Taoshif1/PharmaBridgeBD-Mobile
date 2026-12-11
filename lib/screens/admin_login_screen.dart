@@ -65,7 +65,7 @@ class _AdminLoginScreenState extends State<AdminLoginScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Distributor Admin Login')),
+      appBar: AppBar(title: const Text('PharmaBridge Admin Login')),
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(

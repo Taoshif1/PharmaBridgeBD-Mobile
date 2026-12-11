@@ -79,9 +79,13 @@ class StoreService {
     required String phone,
     required String address,
     required bool prescriptionUploaded,
+    required String paymentMethod,
   }) async {
     await ensureBuyerSession();
     if (quantities.isEmpty) throw StateError('Your cart is empty.');
+    if (paymentMethod != 'cash_on_delivery') {
+      throw StateError('Unsupported payment method.');
+    }
     if (name.trim().isEmpty || phone.trim().length != 11 || address.trim().length < 8) {
       throw StateError('Enter valid contact and delivery details.');
     }
@@ -140,6 +144,7 @@ class StoreService {
         'total': total,
         'status': 'placed',
         'prescriptionUploaded': prescriptionUploaded,
+        'paymentMethod': paymentMethod,
         'createdAt': FieldValue.serverTimestamp(),
         'updatedAt': FieldValue.serverTimestamp(),
       });

@@ -67,7 +67,7 @@ class _SplashScreenState extends State<SplashScreen> {
               ),
               const SizedBox(height: 8),
               const Text(
-                'B2B pharmacy ordering, simplified',
+                'Medicine shopping, simplified',
                 style: TextStyle(color: Colors.white70, fontSize: 14),
               ),
               const Spacer(),

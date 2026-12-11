@@ -59,12 +59,12 @@ service cloud.firestore {
       allow create: if isBuyer()
         && request.resource.data.keys().hasAll([
           'buyerUid', 'buyerName', 'buyerPhone', 'deliveryAddress',
-          'items', 'total', 'status', 'prescriptionUploaded',
+          'items', 'total', 'status', 'prescriptionUploaded', 'paymentMethod',
           'createdAt', 'updatedAt'
         ])
         && request.resource.data.keys().hasOnly([
           'buyerUid', 'buyerName', 'buyerPhone', 'deliveryAddress',
-          'items', 'total', 'status', 'prescriptionUploaded',
+          'items', 'total', 'status', 'prescriptionUploaded', 'paymentMethod',
           'createdAt', 'updatedAt'
         ])
         && request.resource.data.buyerUid == request.auth.uid
@@ -81,6 +81,7 @@ service cloud.firestore {
         && request.resource.data.total > 0
         && request.resource.data.status == 'placed'
         && request.resource.data.prescriptionUploaded is bool
+        && request.resource.data.paymentMethod == 'cash_on_delivery'
         && request.resource.data.createdAt is timestamp
         && request.resource.data.updatedAt is timestamp;
       allow read: if isAdmin()
