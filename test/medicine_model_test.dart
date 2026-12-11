@@ -1,0 +1,25 @@
+import 'package:flutter_test/flutter_test.dart';
+import 'package:pharmabridge_mobile/models/medicine.dart';
+
+void main() {
+  test('Medicine reads catalogue data with numeric values safely', () {
+    final medicine = Medicine.fromMap('med-01', {
+      'name': 'Demo Paracetamol',
+      'genericName': 'Paracetamol',
+      'category': 'Analgesic',
+      'manufacturer': 'Demo Pharma',
+      'strength': '500 mg',
+      'price': 12,
+      'stock': 100,
+      'description': 'Academic sample item',
+      'prescriptionRequired': false,
+      'active': true,
+    });
+
+    expect(medicine.id, 'med-01');
+    expect(medicine.name, 'Demo Paracetamol');
+    expect(medicine.price, 12.0);
+    expect(medicine.stock, 100);
+    expect(medicine.active, isTrue);
+  });
+}

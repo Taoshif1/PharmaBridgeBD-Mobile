@@ -20,7 +20,11 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   Future<void> _logout() async {
     await FirebaseAuth.instance.signOut();
     if (!mounted) return;
-    Navigator.pushAndRemoveUntil(context, MaterialPageRoute(builder: (_) => const SignInScreen()), (route) => false);
+    Navigator.pushAndRemoveUntil(
+      context,
+      MaterialPageRoute(builder: (_) => const SignInScreen()),
+      (route) => false,
+    );
   }
 
   Future<void> _editMedicine([Medicine? medicine]) async {
@@ -37,24 +41,52 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
 
     final save = await showDialog<bool>(
       context: context,
-      builder: (dialogContext) => StatefulBuilder(builder: (context, refresh) => AlertDialog(
-        title: Text(medicine == null ? 'Add medicine' : 'Edit medicine'),
-        content: SizedBox(width: 440, child: SingleChildScrollView(child: Form(key: formKey, child: Column(mainAxisSize: MainAxisSize.min, children: [
-          _field(name, 'Medicine name'),
-          _field(generic, 'Generic name'),
-          _field(category, 'Category'),
-          _field(manufacturer, 'Manufacturer'),
-          _field(strength, 'Strength / form'),
-          _field(price, 'Price (BDT)', number: true),
-          _field(stock, 'Available stock', number: true),
-          _field(description, 'Description', maxLines: 2),
-          CheckboxListTile(contentPadding: EdgeInsets.zero, value: prescription, onChanged: (value) => refresh(() => prescription = value ?? false), title: const Text('Prescription required')),
-        ])))),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
-          FilledButton(onPressed: () { if (formKey.currentState!.validate()) Navigator.pop(dialogContext, true); }, child: const Text('Save')),
-        ],
-      )),
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, refresh) => AlertDialog(
+          title: Text(medicine == null ? 'Add medicine' : 'Edit medicine'),
+          content: SizedBox(
+            width: 440,
+            child: SingleChildScrollView(
+              child: Form(
+                key: formKey,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    _field(name, 'Medicine name'),
+                    _field(generic, 'Generic name'),
+                    _field(category, 'Category'),
+                    _field(manufacturer, 'Manufacturer'),
+                    _field(strength, 'Strength / form'),
+                    _field(price, 'Price (BDT)', number: true),
+                    _field(stock, 'Available stock', number: true),
+                    _field(description, 'Description', maxLines: 2),
+                    CheckboxListTile(
+                      contentPadding: EdgeInsets.zero,
+                      value: prescription,
+                      onChanged: (value) => refresh(() => prescription = value ?? false),
+                      title: const Text('Prescription required'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () {
+                if (formKey.currentState!.validate()) {
+                  Navigator.pop(dialogContext, true);
+                }
+              },
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      ),
     );
 
     if (save == true) {
@@ -72,7 +104,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             stock: int.parse(stock.text.trim()),
             description: description.text.trim(),
             prescriptionRequired: prescription,
-            active: true,
+            active: medicine?.active ?? true,
           ),
         );
         _notice('Medicine saved.');
@@ -80,24 +112,42 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         _notice('Save failed: $error');
       }
     }
-    for (final controller in [name, generic, category, manufacturer, strength, price, stock, description]) {
+
+    for (final controller in [
+      name, generic, category, manufacturer, strength, price, stock, description,
+    ]) {
       controller.dispose();
     }
   }
 
-  Widget _field(TextEditingController controller, String label, {bool number = false, int maxLines = 1}) {
+  Widget _field(
+    TextEditingController controller,
+    String label, {
+    bool number = false,
+    int maxLines = 1,
+  }) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: TextFormField(
         controller: controller,
         maxLines: maxLines,
-        keyboardType: number ? const TextInputType.numberWithOptions(decimal: true) : TextInputType.text,
+        keyboardType: number
+            ? const TextInputType.numberWithOptions(decimal: true)
+            : TextInputType.text,
         decoration: InputDecoration(labelText: label),
         validator: (value) {
           if (value == null || value.trim().isEmpty) return 'Required';
-          if (number && num.tryParse(value.trim()) == null) return 'Enter a valid number';
-          if (label == 'Available stock' && (int.tryParse(value.trim()) ?? -1) < 0) return 'Stock cannot be negative';
-          if (label == 'Price (BDT)' && (double.tryParse(value.trim()) ?? 0) <= 0) return 'Price must be positive';
+          if (number && num.tryParse(value.trim()) == null) {
+            return 'Enter a valid number';
+          }
+          if (label == 'Available stock' &&
+              (int.tryParse(value.trim()) ?? -1) < 0) {
+            return 'Stock must be a whole number of zero or more';
+          }
+          if (label == 'Price (BDT)' &&
+              (double.tryParse(value.trim()) ?? 0) <= 0) {
+            return 'Price must be positive';
+          }
           return null;
         },
       ),
@@ -105,72 +155,199 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   }
 
   void _notice(String message) {
-    if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(message)),
+      );
+    }
+  }
+
+  Future<void> _toggleMedicine(Medicine medicine) async {
+    try {
+      await _service.setMedicineActive(medicine.id, !medicine.active);
+      _notice(medicine.active ? 'Medicine hidden from shop.' : 'Medicine published.');
+    } catch (error) {
+      _notice('Could not update medicine: $error');
+    }
   }
 
   Widget _productsPage() {
     return StreamBuilder<List<Medicine>>(
       stream: _service.watchAllMedicines(),
       builder: (context, snapshot) {
-        if (snapshot.hasError) return Center(child: Text('Medicine load failed: ${snapshot.error}'));
-        if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
+        if (snapshot.hasError) {
+          return Center(child: Text('Medicine load failed: ${snapshot.error}'));
+        }
+        if (!snapshot.hasData) {
+          return const Center(child: CircularProgressIndicator());
+        }
+
         final medicines = snapshot.data!;
-        return ListView(padding: const EdgeInsets.all(16), children: [
-          Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-            const Expanded(child: Text('Medicine catalogue', style: TextStyle(color: brandNavy, fontSize: 23, fontWeight: FontWeight.bold))),
-            FilledButton.icon(onPressed: () => _editMedicine(), icon: const Icon(Icons.add), label: const Text('Add')),
-          ]),
-          const SizedBox(height: 12),
-          if (medicines.isEmpty) const Padding(padding: EdgeInsets.all(30), child: Center(child: Text('No medicines added yet.'))),
-          for (final medicine in medicines)
-            Card(color: Colors.white, elevation: 0, child: ListTile(
-              title: Text(medicine.name, style: const TextStyle(fontWeight: FontWeight.bold)),
-              subtitle: Text('${medicine.genericName} · ${medicine.manufacturer}\n৳${medicine.price} · Stock ${medicine.stock} · ${medicine.active ? "Active" : "Hidden"}'),
-              isThreeLine: true,
-              trailing: PopupMenuButton<String>(
-                onSelected: (value) {
-                  if (value == 'edit') _editMedicine(medicine);
-                  if (value == 'hide') _service.deleteMedicine(medicine.id).then((_) => _notice('Medicine hidden.'));
-                },
-                itemBuilder: (_) => const [PopupMenuItem(value: 'edit', child: Text('Edit')), PopupMenuItem(value: 'hide', child: Text('Hide from shop'))],
+        return ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            Row(
+              children: [
+                const Expanded(
+                  child: Text(
+                    'Medicine catalogue',
+                    style: TextStyle(
+                      color: brandNavy,
+                      fontSize: 23,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                ),
+                FilledButton.icon(
+                  onPressed: () => _editMedicine(),
+                  icon: const Icon(Icons.add),
+                  label: const Text('Add'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            if (medicines.isEmpty)
+              const Padding(
+                padding: EdgeInsets.all(30),
+                child: Center(child: Text('No medicines added yet.')),
               ),
-            )),
-        ]);
+            for (final medicine in medicines)
+              Card(
+                color: Colors.white,
+                elevation: 0,
+                child: ListTile(
+                  title: Text(
+                    medicine.name,
+                    style: const TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  subtitle: Text(
+                    '${medicine.genericName} · ${medicine.manufacturer}\n'
+                    '৳${medicine.price.toStringAsFixed(2)} · Stock ${medicine.stock} · '
+                    '${medicine.active ? "Active" : "Hidden"}',
+                  ),
+                  isThreeLine: true,
+                  trailing: PopupMenuButton<String>(
+                    onSelected: (value) {
+                      if (value == 'edit') _editMedicine(medicine);
+                      if (value == 'toggle') _toggleMedicine(medicine);
+                    },
+                    itemBuilder: (_) => [
+                      const PopupMenuItem(
+                        value: 'edit',
+                        child: Text('Edit details'),
+                      ),
+                      PopupMenuItem(
+                        value: 'toggle',
+                        child: Text(medicine.active ? 'Hide from shop' : 'Publish'),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+          ],
+        );
       },
     );
   }
 
   Widget _ordersPage() {
-    const statuses = ['confirmed', 'preparing', 'out_for_delivery', 'delivered', 'cancelled'];
+    const updateStatuses = [
+      'confirmed',
+      'preparing',
+      'out_for_delivery',
+      'delivered',
+      'cancelled',
+    ];
+
     return StreamBuilder<List<Map<String, dynamic>>>(
       stream: _service.watchAllOrders(),
       builder: (context, snapshot) {
-        if (snapshot.hasError) return Center(child: Text('Order load failed: ${snapshot.error}'));
-        if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
+        if (snapshot.hasError) {
+          return Center(child: Text('Order load failed: ${snapshot.error}'));
+        }
+        if (!snapshot.hasData) {
+          return const Center(child: CircularProgressIndicator());
+        }
+
         final orders = snapshot.data!;
-        return ListView(padding: const EdgeInsets.all(16), children: [
-          const Text('Customer orders', style: TextStyle(color: brandNavy, fontSize: 23, fontWeight: FontWeight.bold)),
-          const SizedBox(height: 12),
-          if (orders.isEmpty) const Center(child: Padding(padding: EdgeInsets.all(30), child: Text('No orders yet.'))),
-          for (final order in orders)
-            Card(color: Colors.white, elevation: 0, child: Padding(padding: const EdgeInsets.all(13), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text('Order ${order['id'].toString().substring(0, 8)} · ৳${(order['total'] as num).toStringAsFixed(0)}', style: const TextStyle(fontWeight: FontWeight.bold, color: brandNavy)),
-              Text('${order['buyerName']} · ${order['buyerPhone']}'),
-              Text(order['deliveryAddress'] as String? ?? ''),
-              const SizedBox(height: 6),
-              for (final item in (order['items'] as List<dynamic>? ?? []))
-                Text('• ${item['name']} × ${item['quantity']}'),
-              const SizedBox(height: 8),
-              DropdownButtonFormField<String>(
-                value: statuses.contains(order['status']) ? order['status'] as String : 'confirmed',
-                decoration: const InputDecoration(labelText: 'Delivery / order status'),
-                items: statuses.map((status) => DropdownMenuItem(value: status, child: Text(status.replaceAll('_', ' ').toUpperCase()))).toList(),
-                onChanged: (status) {
-                  if (status != null) _service.updateOrderStatus(order['id'] as String, status).then((_) => _notice('Order status updated.')).catchError((error) => _notice('Update failed: $error'));
-                },
+        return ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            const Text(
+              'Customer orders',
+              style: TextStyle(
+                color: brandNavy,
+                fontSize: 23,
+                fontWeight: FontWeight.bold,
               ),
-            ]))),
-        ]);
+            ),
+            const SizedBox(height: 12),
+            if (orders.isEmpty)
+              const Center(
+                child: Padding(
+                  padding: EdgeInsets.all(30),
+                  child: Text('No orders yet.'),
+                ),
+              ),
+            for (final order in orders)
+              Card(
+                color: Colors.white,
+                elevation: 0,
+                child: Padding(
+                  padding: const EdgeInsets.all(13),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Order ${order['id'].toString().substring(0, 8)} · '
+                        '৳${(order['total'] as num).toStringAsFixed(0)}',
+                        style: const TextStyle(
+                          fontWeight: FontWeight.bold,
+                          color: brandNavy,
+                        ),
+                      ),
+                      Text('${order['buyerName']} · ${order['buyerPhone']}'),
+                      Text(order['deliveryAddress'] as String? ?? ''),
+                      const SizedBox(height: 6),
+                      for (final item in (order['items'] as List<dynamic>? ?? []))
+                        Text('• ${item['name']} × ${item['quantity']}'),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          const Text('Order status: '),
+                          Expanded(
+                            child: DropdownButtonFormField<String>(
+                              value: order['status'] as String? ?? 'placed',
+                              decoration: const InputDecoration(isDense: true),
+                              items: [
+                                DropdownMenuItem(
+                                  value: 'placed',
+                                  enabled: false,
+                                  child: const Text('PLACED'),
+                                ),
+                                ...updateStatuses.map(
+                                  (status) => DropdownMenuItem(
+                                    value: status,
+                                    child: Text(status.replaceAll('_', ' ').toUpperCase()),
+                                  ),
+                                ),
+                              ],
+                              onChanged: (status) {
+                                if (status == null) return;
+                                _service.updateOrderStatus(order['id'] as String, status)
+                                    .then((_) => _notice('Order status updated.'))
+                                    .catchError((error) => _notice('Update failed: $error'));
+                              },
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+          ],
+        );
       },
     );
   }
@@ -180,27 +357,58 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
       stream: _service.watchAllOrders(),
       builder: (context, snapshot) {
         final orders = snapshot.data ?? [];
-        final total = orders.fold<double>(0, (sum, order) => sum + ((order['total'] as num?)?.toDouble() ?? 0));
-        return ListView(padding: const EdgeInsets.all(20), children: [
-          const Text('Admin dashboard', style: TextStyle(color: brandNavy, fontSize: 25, fontWeight: FontWeight.bold)),
-          const SizedBox(height: 6),
-          const Text('Manage medicines and customer orders.', style: TextStyle(color: mutedText)),
-          const SizedBox(height: 18),
-          _stat('Orders', orders.length.toString(), Icons.receipt_long_outlined),
-          _stat('Order value', '৳${total.toStringAsFixed(0)}', Icons.payments_outlined),
-          _stat('Product catalogue', 'Open catalogue tab', Icons.medication_outlined),
-        ]);
+        final total = orders.fold<double>(
+          0,
+          (sum, order) => sum + ((order['total'] as num?)?.toDouble() ?? 0),
+        );
+        return ListView(
+          padding: const EdgeInsets.all(20),
+          children: [
+            const Text(
+              'Admin dashboard',
+              style: TextStyle(
+                color: brandNavy,
+                fontSize: 25,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 6),
+            const Text(
+              'Manage medicines and customer orders.',
+              style: TextStyle(color: mutedText),
+            ),
+            const SizedBox(height: 18),
+            _stat('Orders', orders.length.toString(), Icons.receipt_long_outlined),
+            _stat('Order value', '৳${total.toStringAsFixed(0)}', Icons.payments_outlined),
+            _stat('Product catalogue', 'Open catalogue tab', Icons.medication_outlined),
+          ],
+        );
       },
     );
   }
 
-  Widget _stat(String label, String value, IconData icon) => Card(color: Colors.white, elevation: 0, child: ListTile(leading: Icon(icon, color: brandTeal), title: Text(label), trailing: Text(value, style: const TextStyle(fontWeight: FontWeight.bold))));
+  Widget _stat(String label, String value, IconData icon) {
+    return Card(
+      color: Colors.white,
+      elevation: 0,
+      child: ListTile(
+        leading: Icon(icon, color: brandTeal),
+        title: Text(label),
+        trailing: Text(value, style: const TextStyle(fontWeight: FontWeight.bold)),
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     final pages = [_overviewPage(), _productsPage(), _ordersPage()];
     return Scaffold(
-      appBar: AppBar(title: const Text('PharmaBridge Admin'), actions: [IconButton(onPressed: _logout, icon: const Icon(Icons.logout))]),
+      appBar: AppBar(
+        title: const Text('PharmaBridge Admin'),
+        actions: [
+          IconButton(onPressed: _logout, icon: const Icon(Icons.logout)),
+        ],
+      ),
       body: SafeArea(child: IndexedStack(index: _tab, children: pages)),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _tab,
@@ -214,4 +422,3 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     );
   }
 }
-

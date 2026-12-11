@@ -56,19 +56,18 @@ class StoreService {
   }) async {
     if (!await isAdmin()) throw StateError('Admin access is required.');
     final data = medicine.toMap();
-    data['createdAt'] = FieldValue.serverTimestamp();
     if (id == null) {
+      data['createdAt'] = FieldValue.serverTimestamp();
       await _medicines.add(data);
     } else {
-      data.remove('createdAt');
       await _medicines.doc(id).update(data);
     }
   }
 
-  Future<void> deleteMedicine(String id) async {
+  Future<void> setMedicineActive(String id, bool active) async {
     if (!await isAdmin()) throw StateError('Admin access is required.');
     await _medicines.doc(id).update({
-      'active': false,
+      'active': active,
       'updatedAt': FieldValue.serverTimestamp(),
     });
   }
@@ -83,50 +82,68 @@ class StoreService {
   }) async {
     await ensureBuyerSession();
     if (quantities.isEmpty) throw StateError('Your cart is empty.');
-
-    final buyer = _auth.currentUser!;
-    final byId = {for (final medicine in catalogue) medicine.id: medicine};
-    final items = <Map<String, dynamic>>[];
-    var total = 0.0;
-
-    for (final entry in quantities.entries) {
-      final medicine = byId[entry.key];
-      if (medicine == null || !medicine.active) {
-        throw StateError('A cart item is no longer available. Refresh your cart.');
-      }
-      if (entry.value < 1 || entry.value > medicine.stock) {
-        throw StateError('Insufficient stock for ${medicine.name}.');
-      }
-      if (medicine.prescriptionRequired && !prescriptionUploaded) {
-        throw StateError('A prescription is required for ${medicine.name}.');
-      }
-      final lineTotal = medicine.price * entry.value;
-      total += lineTotal;
-      items.add({
-        'medicineId': medicine.id,
-        'name': medicine.name,
-        'strength': medicine.strength,
-        'unitPrice': medicine.price,
-        'quantity': entry.value,
-        'lineTotal': lineTotal,
-      });
+    if (name.trim().isEmpty || phone.trim().length != 11 || address.trim().length < 8) {
+      throw StateError('Enter valid contact and delivery details.');
     }
 
+    final buyer = _auth.currentUser!;
+    final catalogueById = {for (final medicine in catalogue) medicine.id: medicine};
     final order = _orders.doc();
-    final batch = _db.batch();
-    batch.set(order, {
-      'buyerUid': buyer.uid,
-      'buyerName': name.trim(),
-      'buyerPhone': phone.trim(),
-      'deliveryAddress': address.trim(),
-      'items': items,
-      'total': total,
-      'status': 'placed',
-      'prescriptionUploaded': prescriptionUploaded,
-      'createdAt': FieldValue.serverTimestamp(),
-      'updatedAt': FieldValue.serverTimestamp(),
+
+    // Re-read every selected medicine inside a Firestore transaction so that
+    // the order uses the latest published price and stock at submission time.
+    await _db.runTransaction((transaction) async {
+      final items = <Map<String, dynamic>>[];
+      var total = 0.0;
+
+      for (final entry in quantities.entries) {
+        final medicine = catalogueById[entry.key];
+        if (medicine == null) {
+          throw StateError('A cart item is no longer available. Refresh your cart.');
+        }
+
+        final medicineRef = _medicines.doc(entry.key);
+        final freshSnapshot = await transaction.get(medicineRef);
+        if (!freshSnapshot.exists) {
+          throw StateError('${medicine.name} is no longer available.');
+        }
+        final fresh = Medicine.fromMap(freshSnapshot.id, freshSnapshot.data()!);
+
+        if (!fresh.active) {
+          throw StateError('${fresh.name} is no longer available.');
+        }
+        if (entry.value < 1 || entry.value > fresh.stock) {
+          throw StateError('Insufficient stock for ${fresh.name}.');
+        }
+        if (fresh.prescriptionRequired && !prescriptionUploaded) {
+          throw StateError('A prescription is required for ${fresh.name}.');
+        }
+
+        final lineTotal = fresh.price * entry.value;
+        total += lineTotal;
+        items.add({
+          'medicineId': fresh.id,
+          'name': fresh.name,
+          'strength': fresh.strength,
+          'unitPrice': fresh.price,
+          'quantity': entry.value,
+          'lineTotal': lineTotal,
+        });
+      }
+
+      transaction.set(order, {
+        'buyerUid': buyer.uid,
+        'buyerName': name.trim(),
+        'buyerPhone': phone.trim(),
+        'deliveryAddress': address.trim(),
+        'items': items,
+        'total': total,
+        'status': 'placed',
+        'prescriptionUploaded': prescriptionUploaded,
+        'createdAt': FieldValue.serverTimestamp(),
+        'updatedAt': FieldValue.serverTimestamp(),
+      });
     });
-    await batch.commit();
   }
 
   Stream<List<Map<String, dynamic>>> watchBuyerOrders() {
@@ -162,7 +179,13 @@ class StoreService {
   }
 
   Future<void> updateOrderStatus(String id, String status) async {
-    const allowed = ['confirmed', 'preparing', 'out_for_delivery', 'delivered', 'cancelled'];
+    const allowed = [
+      'confirmed',
+      'preparing',
+      'out_for_delivery',
+      'delivered',
+      'cancelled',
+    ];
     if (!allowed.contains(status)) throw ArgumentError('Invalid order status.');
     if (!await isAdmin()) throw StateError('Admin access is required.');
     await _orders.doc(id).update({
