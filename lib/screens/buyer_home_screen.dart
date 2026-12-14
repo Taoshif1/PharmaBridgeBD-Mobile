@@ -248,7 +248,7 @@ class _BuyerHomeScreenState extends State<BuyerHomeScreen> {
                   ? Image.network(
                       medicine.imageUrl!,
                       fit: BoxFit.cover,
-                      errorBuilder: (_, __, ___) => const Icon(
+                      errorBuilder: (context, error, stackTrace) => const Icon(
                         Icons.medication_outlined,
                         color: brandTeal,
                         size: 28,

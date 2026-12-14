@@ -89,7 +89,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                           medicine!.imageUrl!,
                           height: 90,
                           fit: BoxFit.contain,
-                          errorBuilder: (_, __, ___) =>
+                          errorBuilder: (context, error, stackTrace) =>
                               const Text('Current image unavailable.'),
                         ),
                       ),
@@ -455,7 +455,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                               const Text('Order status: '),
                               Expanded(
                                 child: DropdownButtonFormField<String>(
-                                  value: current,
+                                  initialValue: current,
                                   decoration: const InputDecoration(isDense: true),
                                   items: [
                                     DropdownMenuItem(

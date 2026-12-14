@@ -125,9 +125,7 @@ class PharmacyApplicationStatusScreen extends StatelessWidget {
                               Navigator.pushReplacement(
                                 context,
                                 MaterialPageRoute(
-                                  builder: (_) => BuyerHomeScreen(
-                                    application: current,
-                                  ),
+                                  builder: (_) => const BuyerHomeScreen(),
                                 ),
                               );
                             },

@@ -69,9 +69,15 @@ class StoreService {
   }
 
   Future<String> uploadMedicineImage(XFile image) async {
-    if (!await isAdmin()) throw StateError('Only Admin can upload medicine images.');
+    if (!await isAdmin()) {
+      throw StateError('Only Admin can upload medicine images.');
+    }
     final user = _auth.currentUser!;
-    return _uploadImage(image, 'medicine_images/${user.uid}');
+    final storagePath = await _uploadImage(
+      image,
+      'medicine_images/${user.uid}',
+    );
+    return _storage.ref(storagePath).getDownloadURL();
   }
 
   Future<String> uploadPrescription(XFile image) async {
