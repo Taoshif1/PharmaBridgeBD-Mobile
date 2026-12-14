@@ -13,6 +13,7 @@ class Medicine {
     required this.description,
     required this.prescriptionRequired,
     required this.active,
+    this.imageUrl,
   });
 
   final String id;
@@ -26,6 +27,7 @@ class Medicine {
   final String description;
   final bool prescriptionRequired;
   final bool active;
+  final String? imageUrl;
 
   factory Medicine.fromMap(String id, Map<String, dynamic> data) {
     return Medicine(
@@ -40,6 +42,7 @@ class Medicine {
       description: data['description'] as String? ?? '',
       prescriptionRequired: data['prescriptionRequired'] as bool? ?? false,
       active: data['active'] as bool? ?? true,
+      imageUrl: data['imageUrl'] as String?,
     );
   }
 
@@ -54,6 +57,7 @@ class Medicine {
         'description': description,
         'prescriptionRequired': prescriptionRequired,
         'active': active,
+        'imageUrl': imageUrl ?? '',
         'updatedAt': FieldValue.serverTimestamp(),
       };
 }

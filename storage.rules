@@ -1,0 +1,50 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isBuyer() {
+      return signedIn()
+        && request.auth.token.firebase.sign_in_provider == 'anonymous';
+    }
+
+    function isAdmin() {
+      return signedIn()
+        && request.auth.token.firebase.sign_in_provider != 'anonymous'
+        && firestore.get(
+          /databases/(default)/documents/admins/$(request.auth.uid)
+        ).data.role == 'admin';
+    }
+
+    function validImageUpload() {
+      return request.resource != null
+        && request.resource.size > 0
+        && request.resource.size <= 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|png|webp)');
+    }
+
+    match /medicine_images/{adminUid}/{fileName} {
+      allow read: if signedIn();
+      allow create: if isAdmin()
+        && request.auth.uid == adminUid
+        && validImageUpload();
+      allow update, delete: if false;
+    }
+
+    match /prescriptions/{buyerUid}/{fileName} {
+      allow create: if isBuyer()
+        && request.auth.uid == buyerUid
+        && validImageUpload();
+      allow read: if isAdmin()
+        || (isBuyer() && request.auth.uid == buyerUid);
+      allow update, delete: if false;
+    }
+
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}

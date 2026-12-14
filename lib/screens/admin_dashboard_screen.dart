@@ -1,5 +1,8 @@
+import 'dart:typed_data';
+
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../models/medicine.dart';
 import '../services/store_service.dart';
@@ -37,6 +40,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
     final stock = TextEditingController(text: medicine?.stock.toString() ?? '');
     final description = TextEditingController(text: medicine?.description ?? '');
     var prescription = medicine?.prescriptionRequired ?? false;
+    XFile? selectedImage;
     final formKey = GlobalKey<FormState>();
 
     final save = await showDialog<bool>(
@@ -60,6 +64,59 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                     _field(price, 'Price (BDT)', number: true),
                     _field(stock, 'Available stock', number: true),
                     _field(description, 'Description', maxLines: 2),
+                    const SizedBox(height: 4),
+                    const Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        'Product photo',
+                        style: TextStyle(fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                    if (selectedImage != null)
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          'Selected: ${selectedImage!.name}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(color: mutedText, fontSize: 11),
+                        ),
+                      )
+                    else if (medicine?.imageUrl?.isNotEmpty == true)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 8),
+                        child: Image.network(
+                          medicine!.imageUrl!,
+                          height: 90,
+                          fit: BoxFit.contain,
+                          errorBuilder: (_, __, ___) =>
+                              const Text('Current image unavailable.'),
+                        ),
+                      ),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: OutlinedButton.icon(
+                        onPressed: () async {
+                          try {
+                            final picked = await ImagePicker().pickImage(
+                              source: ImageSource.gallery,
+                              imageQuality: 85,
+                            );
+                            if (picked != null) {
+                              refresh(() => selectedImage = picked);
+                            }
+                          } catch (error) {
+                            _notice('Could not select image: $error');
+                          }
+                        },
+                        icon: const Icon(Icons.image_outlined),
+                        label: Text(
+                          selectedImage == null
+                              ? 'Choose image'
+                              : 'Choose another image',
+                        ),
+                      ),
+                    ),
                     CheckboxListTile(
                       contentPadding: EdgeInsets.zero,
                       value: prescription,
@@ -91,6 +148,10 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
 
     if (save == true) {
       try {
+        var imageUrl = medicine?.imageUrl ?? '';
+        if (selectedImage != null) {
+          imageUrl = await _service.uploadMedicineImage(selectedImage!);
+        }
         await _service.saveMedicine(
           id: medicine?.id,
           medicine: Medicine(
@@ -105,6 +166,7 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
             description: description.text.trim(),
             prescriptionRequired: prescription,
             active: medicine?.active ?? true,
+            imageUrl: imageUrl,
           ),
         );
         _notice('Medicine saved.');
@@ -160,6 +222,55 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
         SnackBar(content: Text(message)),
       );
     }
+  }
+
+  Future<void> _viewPrescription(String storagePath) async {
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => Dialog(
+        child: SizedBox(
+          width: 420,
+          height: 520,
+          child: FutureBuilder<Uint8List?>(
+            future: _service.loadPrescription(storagePath),
+            builder: (context, snapshot) {
+              if (snapshot.hasError) {
+                return Center(
+                  child: Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: Text('Could not load prescription: ${snapshot.error}'),
+                  ),
+                );
+              }
+              if (!snapshot.hasData) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              final bytes = snapshot.data;
+              if (bytes == null) {
+                return const Center(child: Text('Prescription image not found.'));
+              }
+              return Stack(
+                children: [
+                  Positioned.fill(
+                    child: InteractiveViewer(
+                      child: Image.memory(bytes, fit: BoxFit.contain),
+                    ),
+                  ),
+                  Positioned(
+                    right: 4,
+                    top: 4,
+                    child: IconButton.filledTonal(
+                      onPressed: () => Navigator.pop(dialogContext),
+                      icon: const Icon(Icons.close),
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      ),
+    );
   }
 
   Future<void> _toggleMedicine(Medicine medicine) async {
@@ -251,13 +362,20 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
   }
 
   Widget _ordersPage() {
-    const updateStatuses = [
-      'confirmed',
-      'preparing',
-      'out_for_delivery',
-      'delivered',
-      'cancelled',
-    ];
+    List<String> nextStatuses(String current) {
+      switch (current) {
+        case 'placed':
+          return ['confirmed', 'cancelled'];
+        case 'confirmed':
+          return ['preparing', 'cancelled'];
+        case 'preparing':
+          return ['out_for_delivery', 'cancelled'];
+        case 'out_for_delivery':
+          return ['delivered'];
+        default:
+          return [];
+      }
+    }
 
     return StreamBuilder<List<Map<String, dynamic>>>(
       stream: _service.watchAllOrders(),
@@ -309,40 +427,63 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                       Text('${order['buyerName']} · ${order['buyerPhone']}'),
                       Text(order['deliveryAddress'] as String? ?? ''),
                       const SizedBox(height: 3),
-                      const Text('Payment: Cash on Delivery', style: TextStyle(color: mutedText, fontSize: 11)),
+                      const Text(
+                        'Payment: Cash on Delivery',
+                        style: TextStyle(color: mutedText, fontSize: 11),
+                      ),
+                      if ((order['prescriptionStoragePath'] as String? ?? '').isNotEmpty)
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: TextButton.icon(
+                            onPressed: () => _viewPrescription(
+                              order['prescriptionStoragePath'] as String,
+                            ),
+                            icon: const Icon(Icons.description_outlined),
+                            label: const Text('View prescription'),
+                          ),
+                        ),
                       const SizedBox(height: 6),
                       for (final item in (order['items'] as List<dynamic>? ?? []))
                         Text('• ${item['name']} × ${item['quantity']}'),
                       const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          const Text('Order status: '),
-                          Expanded(
-                            child: DropdownButtonFormField<String>(
-                              value: order['status'] as String? ?? 'placed',
-                              decoration: const InputDecoration(isDense: true),
-                              items: [
-                                DropdownMenuItem(
-                                  value: 'placed',
-                                  enabled: false,
-                                  child: const Text('PLACED'),
+                      Builder(
+                        builder: (context) {
+                          final current = order['status'] as String? ?? 'placed';
+                          final choices = nextStatuses(current);
+                          return Row(
+                            children: [
+                              const Text('Order status: '),
+                              Expanded(
+                                child: DropdownButtonFormField<String>(
+                                  value: current,
+                                  decoration: const InputDecoration(isDense: true),
+                                  items: [
+                                    DropdownMenuItem(
+                                      value: current,
+                                      enabled: false,
+                                      child: Text(current.replaceAll('_', ' ').toUpperCase()),
+                                    ),
+                                    ...choices.map(
+                                      (status) => DropdownMenuItem(
+                                        value: status,
+                                        child: Text(status.replaceAll('_', ' ').toUpperCase()),
+                                      ),
+                                    ),
+                                  ],
+                                  onChanged: choices.isEmpty
+                                      ? null
+                                      : (status) {
+                                          if (status == null) return;
+                                          _service
+                                              .updateOrderStatus(order['id'] as String, status)
+                                              .then((_) => _notice('Order status updated.'))
+                                              .catchError((error) => _notice('Update failed: $error'));
+                                        },
                                 ),
-                                ...updateStatuses.map(
-                                  (status) => DropdownMenuItem(
-                                    value: status,
-                                    child: Text(status.replaceAll('_', ' ').toUpperCase()),
-                                  ),
-                                ),
-                              ],
-                              onChanged: (status) {
-                                if (status == null) return;
-                                _service.updateOrderStatus(order['id'] as String, status)
-                                    .then((_) => _notice('Order status updated.'))
-                                    .catchError((error) => _notice('Update failed: $error'));
-                              },
-                            ),
-                          ),
-                        ],
+                              ),
+                            ],
+                          );
+                        },
                       ),
                     ],
                   ),

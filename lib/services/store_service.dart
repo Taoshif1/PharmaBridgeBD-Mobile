@@ -1,15 +1,24 @@
+import 'dart:typed_data';
+
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_storage/firebase_storage.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../models/medicine.dart';
 
 class StoreService {
-  StoreService({FirebaseFirestore? db, FirebaseAuth? auth})
-      : _db = db ?? FirebaseFirestore.instance,
-        _auth = auth ?? FirebaseAuth.instance;
+  StoreService({
+    FirebaseFirestore? db,
+    FirebaseAuth? auth,
+    FirebaseStorage? storage,
+  })  : _db = db ?? FirebaseFirestore.instance,
+        _auth = auth ?? FirebaseAuth.instance,
+        _storage = storage ?? FirebaseStorage.instance;
 
   final FirebaseFirestore _db;
   final FirebaseAuth _auth;
+  final FirebaseStorage _storage;
 
   CollectionReference<Map<String, dynamic>> get _medicines =>
       _db.collection('medicines');
@@ -59,12 +68,64 @@ class StoreService {
     return doc.exists && doc.data()?['role'] == 'admin';
   }
 
+  Future<String> uploadMedicineImage(XFile image) async {
+    if (!await isAdmin()) throw StateError('Only Admin can upload medicine images.');
+    final user = _auth.currentUser!;
+    return _uploadImage(image, 'medicine_images/${user.uid}');
+  }
+
+  Future<String> uploadPrescription(XFile image) async {
+    await ensureBuyerSession();
+    final user = _auth.currentUser!;
+    return _uploadImage(image, 'prescriptions/${user.uid}');
+  }
+
+  Future<String> _uploadImage(XFile image, String folder) async {
+    final extension = image.name.split('.').last.toLowerCase();
+    const mimeTypes = {
+      'jpg': 'image/jpeg',
+      'jpeg': 'image/jpeg',
+      'png': 'image/png',
+      'webp': 'image/webp',
+    };
+    final contentType = mimeTypes[extension];
+    if (contentType == null) {
+      throw StateError('Choose a JPG, PNG or WEBP image.');
+    }
+
+    final bytes = await image.readAsBytes();
+    const maximumBytes = 5 * 1024 * 1024;
+    if (bytes.isEmpty || bytes.length > maximumBytes) {
+      throw StateError('Image must be smaller than 5 MB.');
+    }
+
+    final fileName = '${DateTime.now().microsecondsSinceEpoch}.$extension';
+    final reference = _storage.ref().child('$folder/$fileName');
+    await reference.putData(
+      bytes,
+      SettableMetadata(
+        contentType: contentType,
+        cacheControl: folder.startsWith('medicine_images/')
+            ? 'public,max-age=3600'
+            : 'private,no-store',
+      ),
+    );
+    return reference.fullPath;
+  }
+
+  Future<Uint8List?> loadPrescription(String storagePath) async {
+    if (storagePath.isEmpty) return null;
+    final bytes = await _storage.ref(storagePath).getData(5 * 1024 * 1024);
+    return bytes;
+  }
+
   Stream<List<Medicine>> watchCatalogue() {
     return _medicines.where('active', isEqualTo: true).snapshots().map(
           (snapshot) => snapshot.docs
               .map((doc) => Medicine.fromMap(doc.id, doc.data()))
               .toList()
-            ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase())),
+            ..sort((a, b) =>
+                a.name.toLowerCase().compareTo(b.name.toLowerCase())),
         );
   }
 
@@ -73,7 +134,8 @@ class StoreService {
           (snapshot) => snapshot.docs
               .map((doc) => Medicine.fromMap(doc.id, doc.data()))
               .toList()
-            ..sort((a, b) => a.name.toLowerCase().compareTo(b.name.toLowerCase())),
+            ..sort((a, b) =>
+                a.name.toLowerCase().compareTo(b.name.toLowerCase())),
         );
   }
 
@@ -105,7 +167,7 @@ class StoreService {
     required String name,
     required String phone,
     required String address,
-    required bool prescriptionUploaded,
+    required String? prescriptionStoragePath,
     required String paymentMethod,
   }) async {
     await ensureBuyerSession();
@@ -113,27 +175,31 @@ class StoreService {
     if (paymentMethod != 'cash_on_delivery') {
       throw StateError('Unsupported payment method.');
     }
-    if (name.trim().isEmpty || phone.trim().length != 11 || address.trim().length < 8) {
+    if (name.trim().isEmpty ||
+        phone.trim().length != 11 ||
+        address.trim().length < 8) {
       throw StateError('Enter valid contact and delivery details.');
     }
 
     final buyer = _auth.currentUser!;
-    final catalogueById = {for (final medicine in catalogue) medicine.id: medicine};
+    final catalogueById = {
+      for (final medicine in catalogue) medicine.id: medicine
+    };
     final order = _orders.doc();
     final cartRef = _carts.doc(buyer.uid);
 
-    // Re-read every selected medicine inside a Firestore transaction so that
-    // the order uses the latest published price and stock at submission time.
     await _db.runTransaction((transaction) async {
-      // Read the cart before writes so the order and cart clear are atomic.
       await transaction.get(cartRef);
       final items = <Map<String, dynamic>>[];
       var total = 0.0;
+      var prescriptionRequired = false;
 
       for (final entry in quantities.entries) {
         final medicine = catalogueById[entry.key];
         if (medicine == null) {
-          throw StateError('A cart item is no longer available. Refresh your cart.');
+          throw StateError(
+            'A cart item is no longer available. Refresh your cart.',
+          );
         }
 
         final medicineRef = _medicines.doc(entry.key);
@@ -141,7 +207,10 @@ class StoreService {
         if (!freshSnapshot.exists) {
           throw StateError('${medicine.name} is no longer available.');
         }
-        final fresh = Medicine.fromMap(freshSnapshot.id, freshSnapshot.data()!);
+        final fresh = Medicine.fromMap(
+          freshSnapshot.id,
+          freshSnapshot.data()!,
+        );
 
         if (!fresh.active) {
           throw StateError('${fresh.name} is no longer available.');
@@ -149,8 +218,8 @@ class StoreService {
         if (entry.value < 1 || entry.value > fresh.stock) {
           throw StateError('Insufficient stock for ${fresh.name}.');
         }
-        if (fresh.prescriptionRequired && !prescriptionUploaded) {
-          throw StateError('A prescription is required for ${fresh.name}.');
+        if (fresh.prescriptionRequired) {
+          prescriptionRequired = true;
         }
 
         final lineTotal = fresh.price * entry.value;
@@ -165,6 +234,14 @@ class StoreService {
         });
       }
 
+      if (prescriptionRequired &&
+          (prescriptionStoragePath == null ||
+              prescriptionStoragePath.isEmpty)) {
+        throw StateError(
+          'Upload a prescription image for the selected medicine.',
+        );
+      }
+
       transaction.set(order, {
         'buyerUid': buyer.uid,
         'buyerName': name.trim(),
@@ -173,7 +250,9 @@ class StoreService {
         'items': items,
         'total': total,
         'status': 'placed',
-        'prescriptionUploaded': prescriptionUploaded,
+        'prescriptionUploaded': prescriptionStoragePath != null &&
+            prescriptionStoragePath.isNotEmpty,
+        'prescriptionStoragePath': prescriptionStoragePath ?? '',
         'paymentMethod': paymentMethod,
         'createdAt': FieldValue.serverTimestamp(),
         'updatedAt': FieldValue.serverTimestamp(),
@@ -190,10 +269,9 @@ class StoreService {
     final uid = _auth.currentUser?.uid;
     if (uid == null) return Stream.value(const []);
     return _orders.where('buyerUid', isEqualTo: uid).snapshots().map(
-          (snapshot) => snapshot.docs.map((doc) => {
-                'id': doc.id,
-                ...doc.data(),
-              }).toList()
+          (snapshot) => snapshot.docs
+              .map((doc) => {'id': doc.id, ...doc.data()})
+              .toList()
             ..sort((a, b) {
               final aa = a['createdAt'] as Timestamp?;
               final bb = b['createdAt'] as Timestamp?;
@@ -205,10 +283,9 @@ class StoreService {
 
   Stream<List<Map<String, dynamic>>> watchAllOrders() {
     return _orders.snapshots().map(
-          (snapshot) => snapshot.docs.map((doc) => {
-                'id': doc.id,
-                ...doc.data(),
-              }).toList()
+          (snapshot) => snapshot.docs
+              .map((doc) => {'id': doc.id, ...doc.data()})
+              .toList()
             ..sort((a, b) {
               final aa = a['createdAt'] as Timestamp?;
               final bb = b['createdAt'] as Timestamp?;
@@ -236,9 +313,7 @@ class StoreService {
     final orderRef = _orders.doc(id);
     await _db.runTransaction((transaction) async {
       final orderSnapshot = await transaction.get(orderRef);
-      if (!orderSnapshot.exists) {
-        throw StateError('Order not found.');
-      }
+      if (!orderSnapshot.exists) throw StateError('Order not found.');
 
       final orderData = orderSnapshot.data()!;
       final currentStatus = orderData['status'] as String? ?? 'placed';
@@ -254,9 +329,10 @@ class StoreService {
         'updatedAt': FieldValue.serverTimestamp(),
       };
 
-      // Confirming an order validates inventory, recalculates trusted prices,
-      // and deducts stock atomically. Duplicate medicine lines are aggregated.
-      if (status == 'confirmed') {
+      final shouldRestoreStock = status == 'cancelled' &&
+          (currentStatus == 'confirmed' || currentStatus == 'preparing');
+
+      if (status == 'confirmed' || shouldRestoreStock) {
         final items = orderData['items'] as List<dynamic>? ?? [];
         if (items.isEmpty) throw StateError('This order has no items.');
 
@@ -287,6 +363,7 @@ class StoreService {
 
         final confirmedItems = <Map<String, dynamic>>[];
         var confirmedTotal = 0.0;
+        var orderRequiresPrescription = false;
 
         for (var index = 0; index < snapshots.length; index++) {
           final snapshot = snapshots[index];
@@ -294,24 +371,43 @@ class StoreService {
             throw StateError('A medicine in this order no longer exists.');
           }
 
-          final medicine = Medicine.fromMap(snapshot.id, snapshot.data()!);
+          final medicine = Medicine.fromMap(
+            snapshot.id,
+            snapshot.data()!,
+          );
           final quantity = quantitiesByMedicine[medicine.id]!;
-          if (!medicine.active || medicine.stock < quantity) {
+
+          if (status == 'confirmed' &&
+              (!medicine.active || medicine.stock < quantity)) {
             throw StateError(
               'Insufficient available stock for ${medicine.name}.',
             );
           }
 
-          final lineTotal = medicine.price * quantity;
-          confirmedTotal += lineTotal;
-          confirmedItems.add({
-            'medicineId': medicine.id,
-            'name': medicine.name,
-            'strength': medicine.strength,
-            'unitPrice': medicine.price,
-            'quantity': quantity,
-            'lineTotal': lineTotal,
-          });
+          if (status == 'confirmed' && medicine.prescriptionRequired) {
+            orderRequiresPrescription = true;
+          }
+
+          if (status == 'confirmed') {
+            final lineTotal = medicine.price * quantity;
+            confirmedTotal += lineTotal;
+            confirmedItems.add({
+              'medicineId': medicine.id,
+              'name': medicine.name,
+              'strength': medicine.strength,
+              'unitPrice': medicine.price,
+              'quantity': quantity,
+              'lineTotal': lineTotal,
+            });
+          }
+        }
+
+        if (status == 'confirmed' &&
+            orderRequiresPrescription &&
+            (orderData['prescriptionStoragePath'] as String? ?? '').isEmpty) {
+          throw StateError(
+            'This order contains a prescription-required medicine but no prescription was attached.',
+          );
         }
 
         for (var index = 0; index < snapshots.length; index++) {
@@ -321,13 +417,17 @@ class StoreService {
           );
           final quantity = quantitiesByMedicine[medicine.id]!;
           transaction.update(refs[index], {
-            'stock': medicine.stock - quantity,
+            'stock': shouldRestoreStock
+                ? medicine.stock + quantity
+                : medicine.stock - quantity,
             'updatedAt': FieldValue.serverTimestamp(),
           });
         }
 
-        orderUpdate['items'] = confirmedItems;
-        orderUpdate['total'] = confirmedTotal;
+        if (status == 'confirmed') {
+          orderUpdate['items'] = confirmedItems;
+          orderUpdate['total'] = confirmedTotal;
+        }
       }
 
       transaction.update(orderRef, orderUpdate);

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 
 import '../models/medicine.dart';
 import '../services/store_service.dart';
@@ -71,8 +72,13 @@ class _BuyerHomeScreenState extends State<BuyerHomeScreen> {
     final name = TextEditingController();
     final phone = TextEditingController();
     final address = TextEditingController();
-    var prescriptionUploaded = false;
+    XFile? prescriptionImage;
+    String? prescriptionError;
     const paymentMethod = 'cash_on_delivery';
+    final needsPrescription = _cart.entries.any((entry) =>
+        entry.value > 0 &&
+        catalogue.any((medicine) =>
+            medicine.id == entry.key && medicine.prescriptionRequired));
     final formKey = GlobalKey<FormState>();
 
     final confirmed = await showDialog<bool>(
@@ -97,13 +103,74 @@ class _BuyerHomeScreenState extends State<BuyerHomeScreen> {
                     subtitle: Text('Pay when your order arrives.'),
                   ),
                   const Divider(height: 1),
-                  CheckboxListTile(
-                    contentPadding: EdgeInsets.zero,
-                    value: prescriptionUploaded,
-                    onChanged: (value) => refresh(() => prescriptionUploaded = value ?? false),
-                    title: const Text('Prescription attached (demo confirmation)'),
-                    subtitle: const Text('Actual file upload will be added in the next implementation stage.'),
+                  if (needsPrescription) ...[
+                    const Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        'A prescription image is required for one or more items.',
+                        style: TextStyle(
+                          color: Colors.deepOrange,
+                          fontWeight: FontWeight.w600,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                  ],
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      try {
+                        final picked = await ImagePicker().pickImage(
+                          source: ImageSource.gallery,
+                          imageQuality: 85,
+                        );
+                        if (picked != null) {
+                          refresh(() {
+                            prescriptionImage = picked;
+                            prescriptionError = null;
+                          });
+                        }
+                      } catch (error) {
+                        refresh(() {
+                          prescriptionError = 'Could not select image: $error';
+                        });
+                      }
+                    },
+                    icon: const Icon(Icons.upload_file_outlined),
+                    label: Text(
+                      prescriptionImage == null
+                          ? 'Attach prescription image'
+                          : 'Choose a different image',
+                    ),
                   ),
+                  if (prescriptionImage != null)
+                    ListTile(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      leading: const Icon(Icons.image_outlined, color: brandTeal),
+                      title: Text(
+                        prescriptionImage!.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      trailing: IconButton(
+                        tooltip: 'Remove attachment',
+                        onPressed: () => refresh(() {
+                          prescriptionImage = null;
+                          prescriptionError = null;
+                        }),
+                        icon: const Icon(Icons.close),
+                      ),
+                    ),
+                  if (prescriptionError != null)
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        prescriptionError!,
+                        style: const TextStyle(color: Colors.red, fontSize: 11),
+                      ),
+                    ),
+                  const SizedBox(height: 6),
                 ],
               ),
             ),
@@ -112,7 +179,14 @@ class _BuyerHomeScreenState extends State<BuyerHomeScreen> {
             TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Cancel')),
             FilledButton(
               onPressed: () {
-                if (formKey.currentState!.validate()) Navigator.pop(dialogContext, true);
+                if (!formKey.currentState!.validate()) return;
+                if (needsPrescription && prescriptionImage == null) {
+                  refresh(() {
+                    prescriptionError = 'Select a prescription image to continue.';
+                  });
+                  return;
+                }
+                Navigator.pop(dialogContext, true);
               },
               child: const Text('Place order'),
             ),
@@ -124,13 +198,16 @@ class _BuyerHomeScreenState extends State<BuyerHomeScreen> {
     if (confirmed == true) {
       try {
         await _cartSaveQueue;
+        final prescriptionStoragePath = prescriptionImage == null
+            ? null
+            : await _service.uploadPrescription(prescriptionImage!);
         await _service.placeOrder(
           quantities: Map<String, int>.from(_cart),
           catalogue: catalogue,
           name: name.text,
           phone: phone.text,
           address: address.text,
-          prescriptionUploaded: prescriptionUploaded,
+          prescriptionStoragePath: prescriptionStoragePath,
           paymentMethod: paymentMethod,
         );
         if (!mounted) return;
@@ -162,8 +239,26 @@ class _BuyerHomeScreenState extends State<BuyerHomeScreen> {
             Container(
               width: 54,
               height: 58,
-              decoration: BoxDecoration(color: brandMint, borderRadius: BorderRadius.circular(12)),
-              child: const Icon(Icons.medication_outlined, color: brandTeal, size: 28),
+              clipBehavior: Clip.antiAlias,
+              decoration: BoxDecoration(
+                color: brandMint,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: medicine.imageUrl != null && medicine.imageUrl!.isNotEmpty
+                  ? Image.network(
+                      medicine.imageUrl!,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, __, ___) => const Icon(
+                        Icons.medication_outlined,
+                        color: brandTeal,
+                        size: 28,
+                      ),
+                    )
+                  : const Icon(
+                      Icons.medication_outlined,
+                      color: brandTeal,
+                      size: 28,
+                    ),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -174,6 +269,13 @@ class _BuyerHomeScreenState extends State<BuyerHomeScreen> {
                 if (medicine.strength.isNotEmpty)
                   Text(medicine.strength, style: const TextStyle(color: mutedText, fontSize: 11)),
                 Text('${medicine.category} · ${medicine.manufacturer}', style: const TextStyle(color: mutedText, fontSize: 11)),
+                if (medicine.description.isNotEmpty)
+                  Text(
+                    medicine.description,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(color: mutedText, fontSize: 10),
+                  ),
                 const SizedBox(height: 5),
                 Text('৳${medicine.price.toStringAsFixed(2)}', style: const TextStyle(color: brandTeal, fontWeight: FontWeight.bold)),
                 Text('Stock: ${medicine.stock}', style: const TextStyle(color: mutedText, fontSize: 10)),

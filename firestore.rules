@@ -26,7 +26,7 @@ service cloud.firestore {
         && data.keys().hasOnly([
           'name', 'genericName', 'category', 'manufacturer', 'strength',
           'price', 'stock', 'description', 'prescriptionRequired', 'active',
-          'createdAt', 'updatedAt'
+          'imageUrl', 'createdAt', 'updatedAt'
         ])
         && data.name is string
         && data.name.size() > 0
@@ -40,7 +40,8 @@ service cloud.firestore {
         && data.stock >= 0
         && data.description is string
         && data.prescriptionRequired is bool
-        && data.active is bool;
+        && data.active is bool
+        && (!data.keys().hasAny(['imageUrl']) || data.imageUrl is string);
     }
 
     match /admins/{adminUid} {
@@ -72,13 +73,13 @@ service cloud.firestore {
       allow create: if isBuyer()
         && request.resource.data.keys().hasAll([
           'buyerUid', 'buyerName', 'buyerPhone', 'deliveryAddress',
-          'items', 'total', 'status', 'prescriptionUploaded', 'paymentMethod',
-          'createdAt', 'updatedAt'
+          'items', 'total', 'status', 'prescriptionUploaded',
+          'prescriptionStoragePath', 'paymentMethod', 'createdAt', 'updatedAt'
         ])
         && request.resource.data.keys().hasOnly([
           'buyerUid', 'buyerName', 'buyerPhone', 'deliveryAddress',
-          'items', 'total', 'status', 'prescriptionUploaded', 'paymentMethod',
-          'createdAt', 'updatedAt'
+          'items', 'total', 'status', 'prescriptionUploaded',
+          'prescriptionStoragePath', 'paymentMethod', 'createdAt', 'updatedAt'
         ])
         && request.resource.data.buyerUid == request.auth.uid
         && request.resource.data.buyerName is string
@@ -94,11 +95,21 @@ service cloud.firestore {
         && request.resource.data.total > 0
         && request.resource.data.status == 'placed'
         && request.resource.data.prescriptionUploaded is bool
+        && request.resource.data.prescriptionStoragePath is string
+        && request.resource.data.prescriptionStoragePath.size() <= 512
+        && (request.resource.data.prescriptionStoragePath == ''
+          || request.resource.data.prescriptionStoragePath.matches(
+            'prescriptions/' + request.auth.uid + '/[A-Za-z0-9_.-]+'
+          ))
+        && request.resource.data.prescriptionUploaded
+            == (request.resource.data.prescriptionStoragePath.size() > 0)
         && request.resource.data.paymentMethod == 'cash_on_delivery'
         && request.resource.data.createdAt is timestamp
         && request.resource.data.updatedAt is timestamp;
+
       allow read: if isAdmin()
         || (isBuyer() && resource.data.buyerUid == request.auth.uid);
+
       allow update: if isAdmin()
         && (
           (

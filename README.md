@@ -1,127 +1,112 @@
 # PharmaBridge BD
 
-PharmaBridge BD is an academic Flutter medicine e-commerce prototype developed for the CSE489 Android Development course at East West University.
+PharmaBridge BD is a Flutter medicine e-commerce academic prototype developed for the CSE489 Android Development course at East West University.
 
-The application follows a single-store model with **two primary roles**:
+The app follows a single-store model with two primary roles:
 
-- **Admin** manages the medicine catalogue, inventory details and customer orders.
-- **Buyer** browses medicines, adds products to a cart, checks out and tracks orders.
+- **Admin** manages the catalogue, stock, orders and delivery progress.
+- **Buyer** searches medicines, manages a private cart and places orders.
 
-It is an academic prototype, not a production online pharmacy or payment platform.
+This is an academic prototype. It is not a production online pharmacy or payment platform.
 
-## Current application workflows
+## Buyer workflow
 
-### Buyer
-- Enter an 11-digit demo mobile number and use demo OTP `1234`.
-- Browse the medicines published by Admin.
-- Search by medicine name, generic name or category.
-- Add products to the cart and change quantities.
-- Proceed to checkout with a name, mobile number and delivery address.
-- Choose Cash on Delivery and place an order in Firestore.
-- View order history and the latest order status.
-- Sign out and return to the role entry screen.
+1. Enter an 11-digit demo mobile number.
+2. Enter demo OTP `1234`.
+3. Browse medicines published by Admin.
+4. Search by medicine name, generic name or category.
+5. Add medicines to the Firestore-backed cart and change quantities.
+6. Proceed to checkout with name, mobile number and delivery address.
+7. Attach a prescription image when a selected medicine requires one.
+8. Place the order using Cash on Delivery.
+9. Track order status in My Orders.
 
-Buyer sessions use Firebase Anonymous Authentication. The demo OTP is checked locally and is not a real SMS or phone-ownership verification method.
+Buyer sessions use Firebase Anonymous Authentication. The OTP is checked locally and is not real SMS or phone-ownership verification.
 
-### Admin
-- Sign in using a Firebase Authentication Email/Password account.
-- Admin authorization is checked against `admins/{uid}`, which must contain the string field `role: "admin"`.
-- Add, edit and hide medicines.
-- View all medicines, including hidden items.
-- Review buyer orders and update order status.
-- Manage the delivery lifecycle through order statuses: Placed, Confirmed, Preparing, Out for Delivery, Delivered and Cancelled.
+## Admin workflow
 
-### Medicine catalogue fields
-Each medicine record contains:
-- Name and generic name
-- Category, manufacturer and strength/form
-- Price in BDT and available stock
-- Description
-- Prescription-required flag
-- Active/hidden flag
+1. Sign in using a Firebase Authentication Email/Password account.
+2. Admin authorization is checked against `admins/{uid}`, which must contain `role: "admin"`.
+3. Add and edit medicines, including catalogue details and an optional product photo.
+4. Publish or hide medicines from the Buyer catalogue.
+5. Review placed orders and view uploaded prescription images.
+6. Confirm orders, move them through preparation and delivery, or cancel them where allowed.
 
-The catalogue uses the Firestore `medicines` collection. Buyer carts are stored in `carts/{buyerUid}` and are cleared in the same transaction that creates an order. Orders are saved in `orders`. Admin confirmation recalculates the final total from current published medicine prices and stores the confirmed medicine names, prices and quantities.
+When Admin confirms an order, the app rechecks current prices and available stock in a Firestore transaction, recalculates the order total, and deducts stock atomically. If stock is insufficient, the transaction fails without partial deductions. Cancelling an order before dispatch restores the deducted stock in the same transaction.
+
+## Medicine record
+
+Each medicine stores its name, generic name, category, manufacturer, strength/form, price, available stock, description, prescription-required flag, active/hidden flag and optional product image URL.
+
+Catalogue records are stored in Firestore collection `medicines`. Buyer carts are stored privately in `carts/{buyerUid}`. Orders are stored in `orders`, with a snapshot of the confirmed product names, prices and quantities.
 
 ## Firebase setup
 
-The project uses Firebase Core, Firebase Authentication and Cloud Firestore.
+The app uses Firebase Authentication, Cloud Firestore and Cloud Storage.
 
-Enable these Firebase Authentication providers:
-1. **Anonymous** for Buyer sessions.
-2. **Email/Password** for Admin accounts.
+Enable these Authentication providers:
+- **Anonymous** for Buyer sessions.
+- **Email/Password** for Admin accounts.
 
-To configure the Admin:
+Configure the Admin:
 1. Create an Email/Password user in Firebase Authentication.
 2. Copy the user's Firebase UID.
 3. Create a Firestore document at `admins/{uid}`.
-4. Add a string field named `role` with value `admin`.
+4. Add a string field `role` with value `admin`.
 
-The client cannot create or modify Admin documents. Create them through the Firebase Console.
+The client cannot create or modify Admin documents. Create them using Firebase Console.
 
-The repository includes `firebase.json`, `.firebaserc` and `firestore.rules`. From the project root, sign in to Firebase CLI and deploy the rules:
+Enable Firebase Storage and create the project's default bucket. The Android Firebase configuration points to `pharmabridge-bd.firebasestorage.app`.
+
+The repository includes:
+- `firestore.rules` for medicine, cart and order access.
+- `storage.rules` for product image and private prescription uploads.
+- `firebase.json` and `.firebaserc` for deployment.
+
+From the project root, authenticate with Firebase CLI and deploy:
 
 ```powershell
-firebase deploy --only firestore:rules
+firebase deploy --only firestore:rules,storage
 ```
 
-The rules restrict medicine writes and order-status updates to Admin accounts. Buyers can read the catalogue, read/write only their own cart at `carts/{uid}`, and create/read only their own orders. Legacy pharmacy application documents are denied access by the current rules and are retained only as historical data.
+Storage rules use Firestore Admin documents to authorize Admin uploads and prescription reads. Firebase CLI may ask to enable the cross-service permission needed for Storage Rules to read Admin roles from Firestore. Approve that integration for these rules to work.
 
-## Demo limitations and safety
+## File upload limits
 
-- The OTP `1234` is a local demo check only. No SMS is sent.
-- Prescription handling is currently a demonstration checkbox; actual prescription file upload and pharmacist review are not implemented.
-- Checkout re-reads current medicine records in a Firestore transaction to validate active status, current prices and available stock before creating the order. Stock is deducted only when Admin confirms the order, using a second transaction that rechecks availability and updates all affected medicine records and the order status atomically. If there is insufficient stock, confirmation fails without partially deducting inventory. This is still an academic prototype and has not had a production security review.
-- Only Cash on Delivery is modelled; no online payment gateway or refund flow is implemented. Production identity verification, licensed pharmacy verification, GPS tracking and live delivery-agent accounts are also out of scope.
-- Delivery progress is managed by Admin through the order status field. Existing Delivery Agent source files remain in the repository but are not part of the current two-role navigation.
-- Use fictional training data only. Do not enter real patient information, prescriptions, licence numbers or payment details.
+- Medicine photos: JPG, PNG or WEBP, maximum 5 MB.
+- Prescription images: JPG, PNG or WEBP, maximum 5 MB.
+- Prescription files are stored under the Buyer UID and read only by that Buyer or an authorized Admin through Storage Security Rules.
+- Product photos are readable by signed-in app users.
 
-This prototype has not undergone a production security, legal or clinical review. It must not be used to dispense medicines or process real orders.
+## Demo and production limitations
+
+- The OTP `1234` is a local demo check only. No SMS is sent. Replace it with Firebase Phone Authentication before production.
+- Prescription upload is implemented, but this prototype does not include pharmacist review, prescription validity checks or clinical decision support.
+- Only Cash on Delivery is implemented. No online payment gateway, payment reconciliation or refund flow exists.
+- Delivery progress is managed by Admin through order statuses. Existing Delivery Agent source files are retained but are not part of the current two-role navigation.
+- Production identity verification, licensing verification, GPS tracking and delivery-agent accounts are out of scope.
+- Use fictional training data only. Do not upload real patient prescriptions or private medical information to the academic Firebase project.
+
+This project has not had a production security, legal or clinical review. Do not use it to dispense medicines or process real orders.
 
 ## Technology
 
-- Flutter / Dart
+- Flutter and Dart
 - Material 3
 - Firebase Authentication
 - Cloud Firestore
-- Git and GitHub
+- Firebase Cloud Storage
+- image_picker
+- GitHub Actions
 
 The project was developed with Flutter 3.47.5 and Dart 3.13.4.
 
-## Project structure
-
-```text
-lib/
-  main.dart
-  models/
-    medicine.dart
-    pharmacy_application.dart
-  screens/
-    splash_screen.dart
-    sign_in_screen.dart
-    buyer_home_screen.dart
-    admin_login_screen.dart
-    admin_dashboard_screen.dart
-    delivery_screens.dart          # legacy source, not in current navigation
-    pharmacy_registration_screen.dart # legacy source, not in current navigation
-  services/
-    store_service.dart
-    firestore_service.dart         # legacy pharmacy application service
-  theme/
-    app_theme.dart
-firestore.rules
-firebase.json
-.firebaserc
-test/
-  widget_test.dart
-  medicine_model_test.dart
-```
-
-## Run and verify
-
-From the project root:
+## Run locally
 
 ```powershell
+git pull origin main
 flutter pub get
+firebase deploy --only firestore:rules,storage
 flutter analyze
 flutter test
 flutter run
