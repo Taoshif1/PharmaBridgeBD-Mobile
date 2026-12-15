@@ -327,6 +327,30 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                 color: Colors.white,
                 elevation: 0,
                 child: ListTile(
+                  leading: Container(
+                    width: 48,
+                    height: 48,
+                    clipBehavior: Clip.antiAlias,
+                    decoration: BoxDecoration(
+                      color: brandMint,
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: medicine.imageUrl != null &&
+                            medicine.imageUrl!.isNotEmpty
+                        ? Image.network(
+                            medicine.imageUrl!,
+                            fit: BoxFit.cover,
+                            errorBuilder: (context, error, stackTrace) =>
+                                const Icon(
+                              Icons.medication_outlined,
+                              color: brandTeal,
+                            ),
+                          )
+                        : const Icon(
+                            Icons.medication_outlined,
+                            color: brandTeal,
+                          ),
+                  ),
                   title: Text(
                     medicine.name,
                     style: const TextStyle(fontWeight: FontWeight.bold),
@@ -417,11 +441,18 @@ class _AdminDashboardScreenState extends State<AdminDashboardScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        'Order ${order['id'].toString().substring(0, 8)} · '
+                        '${(order['status'] as String? ?? 'placed') == 'placed' ? 'Buyer estimate' : 'Order total'} · '
                         '৳${(order['total'] as num).toStringAsFixed(0)}',
                         style: const TextStyle(
                           fontWeight: FontWeight.bold,
                           color: brandNavy,
+                        ),
+                      ),
+                      Text(
+                        'Order ${order['id'].toString().substring(0, 8)}',
+                        style: const TextStyle(
+                          color: mutedText,
+                          fontSize: 11,
                         ),
                       ),
                       Text('${order['buyerName']} · ${order['buyerPhone']}'),

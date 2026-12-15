@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 
@@ -48,6 +47,15 @@ class _BuyerHomeScreenState extends State<BuyerHomeScreen> {
   int get _cartCount => _cart.values.fold(0, (sum, value) => sum + value);
 
   void _setQuantity(String id, int value) {
+    if (value > 0 && !_cart.containsKey(id) && _cart.length >= 20) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Your cart can contain up to 20 different medicines.'),
+        ),
+      );
+      return;
+    }
+
     setState(() {
       if (value <= 0) {
         _cart.remove(id);
@@ -93,7 +101,20 @@ class _BuyerHomeScreenState extends State<BuyerHomeScreen> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   TextFormField(controller: name, decoration: const InputDecoration(labelText: 'Full name'), validator: (v) => (v == null || v.trim().isEmpty) ? 'Enter your name.' : null),
-                  TextFormField(controller: phone, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Mobile number'), validator: (v) => (v == null || v.trim().length != 11) ? 'Enter an 11-digit number.' : null),
+                  TextFormField(
+                    controller: phone,
+                    keyboardType: TextInputType.phone,
+                    maxLength: 11,
+                    decoration: const InputDecoration(
+                      labelText: 'Mobile number',
+                      counterText: '',
+                    ),
+                    validator: (value) =>
+                        value == null ||
+                            !RegExp(r'^[0-9]{11}$').hasMatch(value.trim())
+                        ? 'Enter an 11-digit numeric mobile number.'
+                        : null,
+                  ),
                   TextFormField(controller: address, minLines: 2, maxLines: 3, decoration: const InputDecoration(labelText: 'Delivery address'), validator: (v) => (v == null || v.trim().length < 8) ? 'Enter a complete address.' : null),
                   const SizedBox(height: 8),
                   const ListTile(
@@ -325,44 +346,210 @@ class _BuyerHomeScreenState extends State<BuyerHomeScreen> {
   }
 
   Widget _cartPage(List<Medicine> medicines) {
-    final selected = medicines.where((medicine) => (_cart[medicine.id] ?? 0) > 0).toList();
-    final total = selected.fold<double>(0, (sum, medicine) => sum + medicine.price * (_cart[medicine.id] ?? 0));
-    if (selected.isEmpty) return const Center(child: Text('Your cart is empty. Browse medicines to add items.'));
+    final availableIds = medicines.map((medicine) => medicine.id).toSet();
+    final selected = medicines
+        .where((medicine) => (_cart[medicine.id] ?? 0) > 0)
+        .toList();
+    final unavailable = _cart.entries
+        .where((entry) => entry.value > 0 && !availableIds.contains(entry.key))
+        .toList();
+    final total = selected.fold<double>(
+      0,
+      (sum, medicine) =>
+          sum + medicine.price * (_cart[medicine.id] ?? 0),
+    );
 
-    return Column(children: [
-      Expanded(child: ListView(padding: const EdgeInsets.all(16), children: [for (final medicine in selected) _medicineCard(medicine)])),
-      Padding(
-        padding: const EdgeInsets.all(18),
-        child: Column(children: [
-          Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-            const Text('Cart total', style: TextStyle(color: mutedText)),
-            Text('৳${total.toStringAsFixed(2)}', style: const TextStyle(color: brandNavy, fontSize: 22, fontWeight: FontWeight.bold)),
-          ]),
-          const SizedBox(height: 12),
-          SizedBox(width: double.infinity, height: 50, child: FilledButton(onPressed: () => _checkout(medicines), child: const Text('Proceed to checkout'))),
-        ]),
-      ),
-    ]);
+    if (selected.isEmpty && unavailable.isEmpty) {
+      return const Center(
+        child: Text('Your cart is empty. Browse medicines to add items.'),
+      );
+    }
+
+    return Column(
+      children: [
+        Expanded(
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              for (final medicine in selected) _medicineCard(medicine),
+              for (final entry in unavailable)
+                Card(
+                  color: Colors.white,
+                  child: ListTile(
+                    leading: const Icon(
+                      Icons.remove_shopping_cart_outlined,
+                      color: Colors.deepOrange,
+                    ),
+                    title: const Text('Medicine no longer available'),
+                    subtitle: Text(
+                      'Saved quantity: ${entry.value}. Remove this item before checkout.',
+                    ),
+                    trailing: IconButton(
+                      tooltip: 'Remove unavailable item',
+                      onPressed: () => _setQuantity(entry.key, 0),
+                      icon: const Icon(Icons.delete_outline),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        if (selected.isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.all(18),
+            child: Column(
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text('Cart total', style: TextStyle(color: mutedText)),
+                    Text(
+                      '৳${total.toStringAsFixed(2)}',
+                      style: const TextStyle(
+                        color: brandNavy,
+                        fontSize: 22,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                  ],
+                ),
+                if (unavailable.isNotEmpty)
+                  const Padding(
+                    padding: EdgeInsets.only(top: 6),
+                    child: Text(
+                      'Remove unavailable medicines to continue.',
+                      style: TextStyle(color: Colors.deepOrange, fontSize: 12),
+                    ),
+                  ),
+                const SizedBox(height: 12),
+                SizedBox(
+                  width: double.infinity,
+                  height: 50,
+                  child: FilledButton(
+                    onPressed: unavailable.isEmpty
+                        ? () => _checkout(medicines)
+                        : null,
+                    child: const Text('Proceed to checkout'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
   }
 
   Widget _ordersPage() {
     return StreamBuilder<List<Map<String, dynamic>>>(
       stream: _service.watchBuyerOrders(),
       builder: (context, snapshot) {
-        if (snapshot.hasError) return Center(child: Text('Could not load orders: ${snapshot.error}'));
-        if (!snapshot.hasData) return const Center(child: CircularProgressIndicator());
+        if (snapshot.hasError) {
+          return Center(child: Text('Could not load orders: ${snapshot.error}'));
+        }
+        if (!snapshot.hasData) {
+          return const Center(child: CircularProgressIndicator());
+        }
+
         final orders = snapshot.data!;
-        if (orders.isEmpty) return const Center(child: Text('You have not placed any orders yet.'));
-        return ListView(padding: const EdgeInsets.all(16), children: [
-          const Text('My orders', style: TextStyle(color: brandNavy, fontSize: 23, fontWeight: FontWeight.bold)),
-          const SizedBox(height: 12),
-          for (final order in orders)
-            Card(color: Colors.white, elevation: 0, child: ListTile(
-              title: Text('Order ${order['id'].toString().substring(0, 8)}'),
-              subtitle: Text('${(order['status'] as String).replaceAll('_', ' ').toUpperCase()} · ${(order['items'] as List).length} item(s)'),
-              trailing: Text('৳${(order['total'] as num).toStringAsFixed(0)}', style: const TextStyle(color: brandTeal, fontWeight: FontWeight.bold)),
-            )),
-        ]);
+        if (orders.isEmpty) {
+          return const Center(child: Text('You have not placed any orders yet.'));
+        }
+
+        return ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            const Text(
+              'My orders',
+              style: TextStyle(
+                color: brandNavy,
+                fontSize: 23,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+            const SizedBox(height: 12),
+            for (final order in orders)
+              Card(
+                color: Colors.white,
+                elevation: 0,
+                child: ExpansionTile(
+                  title: Text(
+                    'Order ${order['id'].toString().substring(0, 8)}',
+                    style: const TextStyle(fontWeight: FontWeight.bold),
+                  ),
+                  subtitle: Text(
+                    '${(order['status'] as String).replaceAll('_', ' ').toUpperCase()} · '
+                    '${(order['items'] as List).length} item(s)',
+                  ),
+                  trailing: Text(
+                    '৳${(order['total'] as num).toStringAsFixed(0)}',
+                    style: const TextStyle(
+                      color: brandTeal,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+                  children: [
+                    const Divider(height: 1),
+                    const SizedBox(height: 8),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        'Delivery to: ${order['deliveryAddress'] ?? ''}',
+                        style: const TextStyle(color: mutedText, fontSize: 12),
+                      ),
+                    ),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        'Contact: ${order['buyerPhone'] ?? ''}',
+                        style: const TextStyle(color: mutedText, fontSize: 12),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    for (final item in (order['items'] as List<dynamic>? ?? []))
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 3),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                '${item['name']} × ${item['quantity']}',
+                                style: const TextStyle(fontSize: 12),
+                              ),
+                            ),
+                            Text(
+                              '৳${((item['lineTotal'] as num?)?.toDouble() ?? ((item['unitPrice'] as num?)?.toDouble() ?? 0) * ((item['quantity'] as num?)?.toInt() ?? 0)).toStringAsFixed(2)}',
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                          ],
+                        ),
+                      ),
+                    const Divider(height: 16),
+                    const Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        'Payment: Cash on Delivery',
+                        style: TextStyle(color: mutedText, fontSize: 11),
+                      ),
+                    ),
+                    Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        (order['prescriptionStoragePath'] as String? ?? '')
+                                .isNotEmpty
+                            ? 'Prescription attached for Admin review.'
+                            : 'No prescription attached.',
+                        style: const TextStyle(
+                          color: mutedText,
+                          fontSize: 11,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+          ],
+        );
       },
     );
   }
@@ -372,14 +559,23 @@ class _BuyerHomeScreenState extends State<BuyerHomeScreen> {
       const Text('Buyer account', style: TextStyle(color: brandNavy, fontSize: 24, fontWeight: FontWeight.bold)),
       const SizedBox(height: 14),
       const ListTile(leading: CircleAvatar(child: Icon(Icons.person_outline)), title: Text('PharmaBridge Buyer'), subtitle: Text('Buyer account')),
+      const Padding(
+        padding: EdgeInsets.only(bottom: 10),
+        child: Text(
+          'Your demo Buyer session and saved cart stay on this device when you return to role selection.',
+          style: TextStyle(color: mutedText, fontSize: 12, height: 1.45),
+        ),
+      ),
       OutlinedButton.icon(
-        onPressed: () async {
-          await FirebaseAuth.instance.signOut();
-          if (!mounted) return;
-          Navigator.pushAndRemoveUntil(context, MaterialPageRoute(builder: (_) => const SignInScreen()), (route) => false);
+        onPressed: () {
+          Navigator.pushAndRemoveUntil(
+            context,
+            MaterialPageRoute(builder: (_) => const SignInScreen()),
+            (route) => false,
+          );
         },
-        icon: const Icon(Icons.logout),
-        label: const Text('Sign out'),
+        icon: const Icon(Icons.arrow_back),
+        label: const Text('Back to role selection'),
       ),
     ]);
   }

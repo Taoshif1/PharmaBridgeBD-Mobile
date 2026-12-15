@@ -119,6 +119,26 @@ class StoreService {
     return reference.fullPath;
   }
 
+  Future<void> _verifyPrescriptionForOwner(
+    String storagePath,
+    String ownerUid,
+  ) async {
+    final expectedPrefix = 'prescriptions/$ownerUid/';
+    if (!storagePath.startsWith(expectedPrefix) ||
+        storagePath.split('/').length != 3) {
+      throw StateError('The prescription attachment does not belong to this Buyer.');
+    }
+
+    final metadata = await _storage.ref(storagePath).getMetadata();
+    const allowedTypes = {'image/jpeg', 'image/png', 'image/webp'};
+    if (!allowedTypes.contains(metadata.contentType) ||
+        metadata.size == null ||
+        metadata.size! <= 0 ||
+        metadata.size! > 5 * 1024 * 1024) {
+      throw StateError('The prescription image is invalid or exceeds 5 MB.');
+    }
+  }
+
   Future<Uint8List?> loadPrescription(String storagePath) async {
     if (storagePath.isEmpty) return null;
     final bytes = await _storage.ref(storagePath).getData(5 * 1024 * 1024);
@@ -178,16 +198,24 @@ class StoreService {
   }) async {
     await ensureBuyerSession();
     if (quantities.isEmpty) throw StateError('Your cart is empty.');
+    if (quantities.length > 20) {
+      throw StateError('An order can contain up to 20 different medicines.');
+    }
     if (paymentMethod != 'cash_on_delivery') {
       throw StateError('Unsupported payment method.');
     }
     if (name.trim().isEmpty ||
-        phone.trim().length != 11 ||
-        address.trim().length < 8) {
-      throw StateError('Enter valid contact and delivery details.');
+        name.trim().length > 100 ||
+        !RegExp(r'^[0-9]{11}$').hasMatch(phone.trim()) ||
+        address.trim().length < 8 ||
+        address.trim().length > 500) {
+      throw StateError('Enter a valid name, 11-digit mobile number and delivery address.');
     }
 
     final buyer = _auth.currentUser!;
+    if (prescriptionStoragePath != null && prescriptionStoragePath.isNotEmpty) {
+      await _verifyPrescriptionForOwner(prescriptionStoragePath, buyer.uid);
+    }
     final catalogueById = {
       for (final medicine in catalogue) medicine.id: medicine
     };
@@ -317,6 +345,19 @@ class StoreService {
     if (!await isAdmin()) throw StateError('Admin access is required.');
 
     final orderRef = _orders.doc(id);
+    if (status == 'confirmed') {
+      final preview = await orderRef.get();
+      final previewData = preview.data();
+      if (previewData != null) {
+        final storagePath =
+            previewData['prescriptionStoragePath'] as String? ?? '';
+        if (storagePath.isNotEmpty) {
+          final buyerUid = previewData['buyerUid'] as String? ?? '';
+          await _verifyPrescriptionForOwner(storagePath, buyerUid);
+        }
+      }
+    }
+
     await _db.runTransaction((transaction) async {
       final orderSnapshot = await transaction.get(orderRef);
       if (!orderSnapshot.exists) throw StateError('Order not found.');

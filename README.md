@@ -18,10 +18,11 @@ This is an academic prototype. It is not a production online pharmacy or payment
 5. Add medicines to the Firestore-backed cart and change quantities.
 6. Proceed to checkout with name, mobile number and delivery address.
 7. Attach a prescription image when a selected medicine requires one.
-8. Place the order using Cash on Delivery.
-9. Track order status in My Orders.
+8. Each order supports up to 20 different medicines. Unavailable saved cart items must be removed before checkout.
+9. Place the order using Cash on Delivery.
+10. Track order status in My Orders.
 
-Buyer sessions use Firebase Anonymous Authentication. The OTP is checked locally and is not real SMS or phone-ownership verification.
+Buyer sessions use Firebase Anonymous Authentication. The local demo OTP is checked on-device and is not real SMS or phone-ownership verification. Returning to role selection keeps the current Buyer session, which preserves the cart on the same app installation.
 
 ## Admin workflow
 

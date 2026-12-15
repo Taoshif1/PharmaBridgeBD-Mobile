@@ -30,10 +30,15 @@ service cloud.firestore {
         ])
         && data.name is string
         && data.name.size() > 0
+        && data.name.size() <= 120
         && data.genericName is string
+        && data.genericName.size() <= 120
         && data.category is string
+        && data.category.size() <= 80
         && data.manufacturer is string
+        && data.manufacturer.size() <= 120
         && data.strength is string
+        && data.strength.size() <= 80
         && data.price is number
         && data.price > 0
         && data.stock is int
@@ -64,7 +69,7 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['buyerUid', 'items', 'updatedAt'])
         && request.resource.data.buyerUid == request.auth.uid
         && request.resource.data.items is map
-        && request.resource.data.items.size() <= 100
+        && request.resource.data.items.size() <= 20
         && request.resource.data.updatedAt is timestamp;
       allow delete: if false;
     }
@@ -84,10 +89,12 @@ service cloud.firestore {
         && request.resource.data.buyerUid == request.auth.uid
         && request.resource.data.buyerName is string
         && request.resource.data.buyerName.size() > 0
+        && request.resource.data.buyerName.size() <= 100
         && request.resource.data.buyerPhone is string
-        && request.resource.data.buyerPhone.size() == 11
+        && request.resource.data.buyerPhone.matches('^[0-9]{11}$')
         && request.resource.data.deliveryAddress is string
         && request.resource.data.deliveryAddress.size() >= 8
+        && request.resource.data.deliveryAddress.size() <= 500
         && request.resource.data.items is list
         && request.resource.data.items.size() > 0
         && request.resource.data.items.size() <= 20

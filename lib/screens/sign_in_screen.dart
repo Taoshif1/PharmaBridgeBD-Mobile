@@ -25,8 +25,8 @@ class _SignInScreenState extends State<SignInScreen> {
   }
 
   Future<void> _openBuyer() async {
-    if (_phoneController.text.trim().length != 11) {
-      _message('Enter an 11-digit demo mobile number.');
+    if (!RegExp(r'^[0-9]{11}$').hasMatch(_phoneController.text.trim())) {
+      _message('Enter an 11-digit numeric demo mobile number.');
       return;
     }
     if (_codeController.text.trim() != '1234') {
@@ -42,7 +42,9 @@ class _SignInScreenState extends State<SignInScreen> {
         MaterialPageRoute(builder: (_) => const BuyerHomeScreen()),
       );
     } catch (error) {
-      _message(error.toString().replaceFirst('Bad state: ', ''));
+      if (mounted) {
+        _message(error.toString().replaceFirst('Bad state: ', ''));
+      }
     } finally {
       if (mounted) setState(() => _loading = false);
     }

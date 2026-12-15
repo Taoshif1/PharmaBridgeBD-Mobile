@@ -24,4 +24,21 @@ void main() {
     expect(medicine.active, isTrue);
     expect(medicine.imageUrl, 'https://example.test/paracetamol.png');
   });
+  test('Medicine safely defaults optional image and prescription fields', () {
+    final medicine = Medicine.fromMap('med-02', {
+      'name': 'Demo Vitamin C',
+      'genericName': 'Ascorbic Acid',
+      'category': 'Supplement',
+      'manufacturer': 'Demo Pharma',
+      'strength': '500 mg',
+      'price': 8,
+      'stock': 25,
+      'description': 'Academic sample item',
+    });
+
+    expect(medicine.imageUrl, isNull);
+    expect(medicine.prescriptionRequired, isFalse);
+    expect(medicine.active, isTrue);
+  });
+
 }
